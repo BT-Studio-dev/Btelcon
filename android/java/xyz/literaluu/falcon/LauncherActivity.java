@@ -54,7 +54,7 @@ public final class LauncherActivity extends Activity {
             page = new WebView(this);
             page.setBackgroundColor(0xfff7f4f5);
             WebSettings settings = page.getSettings();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) settings.setForceDark(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
             settings.setUseWideViewPort(true);
@@ -126,7 +126,7 @@ public final class LauncherActivity extends Activity {
             closeSignIn();
             signIn = new WebView(this);
             signIn.setBackgroundColor(0xfff7f4f5);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) signIn.getSettings().setForceDark(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) signIn.getSettings().setForceDark(WebSettings.FORCE_DARK_OFF);
             signIn.getSettings().setJavaScriptEnabled(true);
             signIn.getSettings().setDomStorageEnabled(true);
             signIn.setWebViewClient(new WebViewClient() {

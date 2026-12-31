@@ -14,8 +14,13 @@ code=$5
 here=$(cd "$(dirname "$0")" && pwd)
 tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
 # GitHub's Android image can contain a newer platform than the one this script was written against.
-# Use the newest installed platform for compilation; the manifest still requests target API 34.
-platform=$(find "$ANDROID_HOME/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' -printf '%f\n' | sort -V | tail -1)
+# Prefer API 34, then use the newest stable integer platform; never select a beta preview directory.
+# The manifest still requests target API 34.
+if [ -f "$ANDROID_HOME/platforms/android-34/android.jar" ]; then
+    platform=android-34
+else
+    platform=$(find "$ANDROID_HOME/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' -printf '%f\n' | grep -E '^android-[0-9]+$' | sort -V | tail -1)
+fi
 if [ -z "$platform" ] || [ ! -f "$ANDROID_HOME/platforms/$platform/android.jar" ]; then
     echo "No installed Android platform with android.jar was found under $ANDROID_HOME/platforms" >&2
     exit 1
