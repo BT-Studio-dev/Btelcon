@@ -1,0 +1,165 @@
+# Builds the Android app (Android 8.0/API 26 and later, OpenGL ES 3.2): the game and the launcher as two libraries, and the APK around them (android/).
+# The arm64-v8a and armeabi-v7a APKs are for phones; the x86_64 one is started on an emulator here, to see that the app comes up.
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, openssl: android-arm64 }
+          # A 32-bit ARM phone cannot install an arm64-v8a-only APK. OpenSSL's android-arm target is the 32-bit counterpart.
+          - { abi: armeabi-v7a, openssl: android-arm }
+          - { abi: x86_64, openssl: android-x86_64 }
+    name: apk (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANDROID_ABI: ${{ matrix.abi }}
+      OPENSSL_VERSION: 3.5.4
+      OPENSSL_SHA256: 967311f84955316969bdb1d8d4b983718ef42338639c621ec4c34fddef355e99
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          echo "ANDROID_NDK_ROOT=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}" >> "$GITHUB_ENV"
+
+      # The NDK has no TLS or cryptography of its own for native code: OpenSSL is built for the phone, as the Linux build uses it.
+      - uses: actions/cache@v4
+        id: openssl
+        with:
+          path: openssl-android
+          key: openssl-${{ env.OPENSSL_VERSION }}-${{ matrix.abi }}-api26
+
+      - name: Build OpenSSL
+        if: steps.openssl.outputs.cache-hit != 'true'
+        run: |
+          curl -sSLfo openssl.tar.gz "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz"
+          echo "$OPENSSL_SHA256  openssl.tar.gz" | sha256sum -c
+          tar xzf openssl.tar.gz
+          cd "openssl-$OPENSSL_VERSION"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          ./Configure ${{ matrix.openssl }} -D__ANDROID_API__=26 no-shared no-tests no-apps --prefix="$GITHUB_WORKSPACE/openssl-android" --libdir=lib
+          make -j4 build_libs > ../openssl.log || { tail -50 ../openssl.log; exit 1; }
+          make install_dev > /dev/null
+
+      - name: Build the launcher's page
+        working-directory: launcher/ui
+        run: |
+          npm install --no-audit --no-fund --loglevel=error
+          npm run build --silent -- --outDir "$GITHUB_WORKSPACE/ui-dist" --emptyOutDir --target chrome74  # (a phone's web view can be years old)
+
+      - name: Configure
+        run: |
+          g++ -std=c++20 -O1 tools/make_blob.cpp -o "$RUNNER_TEMP/make_blob"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \
+            -DFALCON_BUILD_LAUNCHER=ON -DFALCON_HOST_MAKE_BLOB="$RUNNER_TEMP/make_blob" \
+            -DOPENSSL_ROOT_DIR="$PWD/openssl-android" -DOPENSSL_INCLUDE_DIR="$PWD/openssl-android/include" \
+            -DOPENSSL_CRYPTO_LIBRARY="$PWD/openssl-android/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$PWD/openssl-android/lib/libssl.a"
+
+      - name: Build
+        run: cmake --build build --target falcon_client falcon_launcher -j 4 -- -k 0
+
+      - name: Build the HTTPS check
+        if: matrix.abi == 'x86_64'
+        run: cmake --build build --target falcon_tls_probe -j 4
+
+      # Signed with the repository's own key, so that a phone installs one build over the last and keeps the player's files. Without the secret (a fork) the
+      # script makes a key for the one build.
+      - name: Package the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+          fi
+          version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+          bash android/build_apk.sh build ui-dist/index.html "Falcon-$version-$ANDROID_ABI.apk" "$version" "$GITHUB_RUN_NUMBER"
+
+      - name: Verify APK ABI and Android 8.0 minimum
+        run: |
+          apk=$(find . -maxdepth 1 -type f -name 'Falcon-*.apk' -print -quit)
+          [ -n "$apk" ]
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/aapt2" dump badging "$apk" > apk-badging.txt
+          grep -F "sdkVersion:'26'" apk-badging.txt
+          grep -F "targetSdkVersion:'34'" apk-badging.txt
+          unzip -l "$apk" > apk-contents.txt
+          grep -F "lib/$ANDROID_ABI/libfalcon_game.so" apk-contents.txt
+          grep -F "lib/$ANDROID_ABI/libfalcon_launcher.so" apk-contents.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: falcon-android-${{ matrix.abi }}
+          path: Falcon-*.apk
+          if-no-files-found: error
+
+      # The libraries as built, not stripped: what turns a crash report's "+0x..." offsets back into functions and lines.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: falcon-android-${{ matrix.abi }}-symbols
+          path: build/**/libfalcon_*.so
+
+      # The app on an Android 10 emulator: it installs, the launcher comes up and its page is drawn. (The game needs an account that owns Minecraft, so it
+      # is not started here.)
+      - name: Start it on an emulator
+        if: matrix.abi == 'x86_64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"  # (avdmanager and the emulator do not agree on the default)
+          mkdir -p "$ANDROID_AVD_HOME" emulator
+          yes | "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-29;default;x86_64" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n test -k "system-images;android-29;default;x86_64" -d pixel
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -dns-server 8.8.8.8 > emulator/emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 420 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' \
+            || { tail -40 emulator/emulator.log; echo "the emulator did not start"; exit 1; }
+          # "boot completed" comes before the network is up.
+          timeout 180 "$adb" shell 'until ping -c 1 -W 2 login.live.com 2>&1 | grep -q "^PING"; do sleep 3; done' \
+            || { "$adb" shell "dumpsys connectivity | head -40; getprop | grep dns"; echo "no name resolution on the emulator"; }
+          # The launcher's HTTPS, with the bundle the app carries, against the servers signing in and downloading go to.
+          "$adb" push "$(find build -name falcon_tls_probe -type f | head -1)" /data/local/tmp/probe
+          "$adb" push certs/cacert.pem /data/local/tmp/cacert.pem
+          "$adb" shell "chmod 755 /data/local/tmp/probe && SSL_CERT_FILE=/data/local/tmp/cacert.pem /data/local/tmp/probe" | tee emulator/https.txt
+          grep -qx "all reached" emulator/https.txt
+          "$adb" install Falcon-*.apk
+          "$adb" shell settings put secure immersive_mode_confirmations confirmed
+          "$adb" shell am start -W -n xyz.literaluu.falcon/.LauncherActivity
+          sleep 25
+          "$adb" exec-out screencap -p > emulator/launcher.png
+          "$adb" logcat -d > emulator/logcat.txt
+          grep -E "FATAL|AndroidRuntime|chromium.*(Error|Uncaught)|falcon" emulator/logcat.txt | tail -40 || true
+          "$adb" shell pidof xyz.literaluu.falcon || { echo "the app is not running"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'x86_64' && !cancelled()
+        with:
+          name: android-emulator
+          path: emulator/
