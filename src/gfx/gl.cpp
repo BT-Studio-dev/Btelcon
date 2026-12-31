@@ -117,10 +117,23 @@ std::string adaptShaderToEs(const std::string& source) {
             std::istringstream fields(version.substr(8));
             int number = 0;
             std::string profile;
-            if ((fields >> number >> profile) && profile == "es") return source;  // already an ES shader
+            const bool parsed = static_cast<bool>(fields >> number >> profile);
             const std::size_t replaceEnd = lineEnd == std::string::npos ? source.size() : lineEnd + 1;
-            std::string out = source;
-            out.replace(first, replaceEnd - first, header);
+            if (parsed && profile == "es") {
+                if (first == 0) return source;  // already an ES shader with its version on line one
+                // ES also rejects comments before #version. Keep any leading Vulkan marker or
+                // whitespace, but move it after the version line rather than leaving it in front.
+                std::string out = source.substr(first, replaceEnd - first);
+                if (out.empty() || out.back() != '\n') out += '\n';
+                out += source.substr(0, first);
+                out += source.substr(replaceEnd);
+                return out;
+            }
+            // The game's Vulkan twin markers are comments before #version on desktop. ES requires
+            // the version directive on the first line, so put those comments after the new header.
+            std::string out = header;
+            out += source.substr(0, first);
+            out += source.substr(replaceEnd);
             return out;
         }
         if (lineEnd == std::string::npos) break;
