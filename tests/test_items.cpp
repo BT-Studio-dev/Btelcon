@@ -151,11 +151,13 @@ void test_creative_logic() {
     CHECK(r.survival.inventory.countOf(itemNamed("stone")) >= 64);
     // Search: by name.
     r.creative->selectTab(*r.tabs->find("minecraft:search"));
-    CHECK(r.palette(0) == "stonex1" && r.creative->picker().items().size() == 11);
+    CHECK(r.palette(0) == "stonex1" && r.creative->picker().items().size() == 12);
     r.creative->setSearchText("stone");
     CHECK(r.creative->picker().items().size() == 4);  // stone, cobblestone, stone_bricks... and sandstone matches too
     r.creative->setSearchText("STICK");
     CHECK(r.creative->picker().items().size() == 1 && r.palette(0) == "stickx1");
+    r.creative->setSearchText("ely");
+    CHECK(r.creative->picker().items().size() == 1 && r.palette(0) == "elytrax1");
     r.creative->setSearchText("nothing like this");
     CHECK(r.creative->picker().items().empty() && r.palette(0) == "-");
 }

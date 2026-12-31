@@ -49,26 +49,6 @@ jobs:
       - name: Test
         run: xvfb-run -a cmake --build --preset check -j 4
 
-      - name: Report native test failures
-        if: failure()
-        run: |
-          set +e
-          xvfb-run -a ctest --test-dir build --output-on-failure > "$RUNNER_TEMP/native-tests.log" 2>&1
-          status=$?
-          {
-            echo '### Native test output'
-            echo '```text'
-            cat "$RUNNER_TEMP/native-tests.log"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          index=0
-          gzip -c "$RUNNER_TEMP/native-tests.log" | base64 -w0 | fold -w 8000 | while IFS= read -r chunk || [ -n "$chunk" ]; do
-            [ -n "$chunk" ] || continue
-            index=$((index + 1))
-            printf '::error::NATIVE_LOG_%03d:%s\n' "$index" "$chunk"
-          done
-          exit "$status"
-
       - name: C++ launcher checks
         run: |
           cmake --build build --target falcon_launcher_tests -j 4
