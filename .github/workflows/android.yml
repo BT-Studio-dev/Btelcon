@@ -99,7 +99,18 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
           fi
           version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
-          bash android/build_apk.sh build ui-dist/index.html "Falcon-$version-$ANDROID_ABI.apk" "$version" "$GITHUB_RUN_NUMBER"
+          set +e
+          bash -x android/build_apk.sh build ui-dist/index.html "Falcon-$version-$ANDROID_ABI.apk" "$version" "$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-package.log"
+          status=${PIPESTATUS[0]}
+          exit "$status"
+
+      - name: Upload APK packaging log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: falcon-android-${{ matrix.abi }}-package-log
+          path: ${{ runner.temp }}/android-package.log
+          if-no-files-found: warn
 
       - name: Verify APK ABI and Android 8.0 minimum
         run: |
