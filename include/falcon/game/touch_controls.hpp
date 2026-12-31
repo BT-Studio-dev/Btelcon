@@ -3,15 +3,34 @@
 #include "falcon/game/key_mappings.hpp"
 #include "falcon/ui/screen.hpp"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <vector>
 
 namespace falcon {
 
 class GameOptions;
 class Window;
+
+// The press/release state shared by the on-screen controls. It deliberately has no Window dependency, so the one-frame
+// tap behavior can be tested without a graphics context. A key stays down until the last holder releases it.
+class TouchInputState {
+public:
+    // True only for the first holder of a key; additional holders are tracked without another press event.
+    bool press(const KeyId& key);
+    // True when the last holder released it and a release should be queued for the next frame.
+    bool release(const KeyId& key);
+    // Releases due now. A newer press cancels its older queued release.
+    [[nodiscard]] std::vector<KeyId> takeReleases();
+
+private:
+    [[nodiscard]] static int id(const KeyId& key) { return (static_cast<int>(key.type) << 16) | key.code; }
+    std::map<int, int> holds_;
+    std::vector<KeyId> pending_;
+};
 
 // The controls drawn on the screen of a phone (Android, and FALCON_TOUCH on a desktop to try them with the mouse). A finger on a control holds the key or
 // mouse button that control is bound to, so the game hears the same input as from a keyboard; a finger anywhere else turns the view. Positions are fractions
@@ -32,8 +51,14 @@ public:
     void up(int id);
     // Lets everything go: a menu opened over the world, or the app lost the screen.
     void releaseAll();
+    // Releases are held through the current gameplay tick and delivered before the next frame's new input.
+    void releaseTaps();
 
     void render(GuiGraphics& graphics) const;
+    // The small Show/Hide button remains available when the rest of the controls are hidden.
+    [[nodiscard]] bool visible() const { return visible_; }
+    void toggleVisible();
+    [[nodiscard]] static bool onVisibilityButton(double x, double y, int guiWidth);
     // The buttons of a menu, at the right edge: leave it (a phone has no Escape key), and bring up the keyboard where the game cannot tell it is wanted.
     static void renderClose(GuiGraphics& graphics);
     static void renderKeyboardButton(GuiGraphics& graphics);
@@ -53,8 +78,9 @@ private:
         bool forward = false, back = false, left = false, right = false, sprint = false;
     };
 
-    void hold(const char* action, bool down);
+    bool hold(const char* action, bool down);  // down returns true only when this caller acquired the hold
     void tap(const char* action);
+    void tapKey(int code);
     void steer(Finger& finger, double x, double y);
 
     Window& window_;
@@ -65,6 +91,8 @@ private:
     int guiWidth_ = 0;
     int guiHeight_ = 0;
     bool sneaking_ = false;
+    bool visible_ = true;
+    TouchInputState input_;
 };
 
 // What one finger on a menu means: a tap clicks, a sideways drag holds the button (sliders), an up or down drag scrolls, and a finger held still is

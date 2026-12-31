@@ -1,22 +1,27 @@
 // Everything the page states as a number lives here, with where it comes from. The measurements are those of
 // docs/vs-vanilla.md (docs/benchmarks/vs-vanilla.json) and docs/performance.md; change them together with those files.
 
-export const VERSION = '1.5.2';
-export const REPO = 'https://github.com/itarqos5/Falcon';
-export const RELEASE = 'https://github.com/itarqos5/Falcon/releases/latest';
+export const VERSION = '1.5.2-beta.1';
+export const REPO = 'https://github.com/BT-Studio-dev/Falcon-Android';
+export const RELEASE = `${REPO}/releases/tag/v${VERSION}`;
+export const RELEASE_DOWNLOAD = `${REPO}/releases/download/v${VERSION}`;
 export const LICENSE = 'Source available';
 
-// The files of the latest GitHub release, by the names the release workflow gives them.
+// Release assets use their published names. Workflow artifacts are linked to their artifact pages: GitHub serves those as ZIPs, not as a
+// direct APK/executable URL. The Android artifacts are from the successful PR run #7, not from the release itself.
 export type Download = {
   id: string;
   platform: string;
   systems: string;
   file: string;
   format: string;
-  size: string;
+  size?: string;
   note: string;
   checksum: boolean;
+  url?: string;
 };
+
+const artifact = (id: number) => `${REPO}/actions/artifacts/${id}`;
 
 export const downloads: Download[] = [
   {
@@ -25,9 +30,10 @@ export const downloads: Download[] = [
     systems: 'Windows 10 & 11, x86-64',
     file: 'FalconLauncher.exe',
     format: '.exe',
-    size: '33.2 MB',
-    note: 'The launcher and the client in one program.',
+    size: '28.8 MB artifact ZIP',
+    note: 'Launcher and client in one artifact from workflow run #7.',
     checksum: false,
+    url: artifact(18347615888),
   },
   {
     id: 'linux',
@@ -35,15 +41,55 @@ export const downloads: Download[] = [
     systems: 'x86-64, glibc 2.35 or newer',
     file: 'FalconLauncher-linux-x86_64',
     format: 'binary',
-    size: '20.0 MB',
+    size: '28.4 MB',
     note: 'Its window needs GTK 3 and WebKitGTK 4.1.',
     checksum: true,
   },
+  {
+    id: 'macos',
+    platform: 'macOS',
+    systems: 'macOS 13+, x86-64',
+    file: 'FalconLauncher-macos-x86_64.zip',
+    format: '.zip',
+    size: '9.8 MB',
+    note: 'The launcher and the client in one app bundle.',
+    checksum: true,
+  },
+  {
+    id: 'android-arm64',
+    platform: 'Android · arm64-v8a',
+    systems: 'Android 8.0+, 64-bit ARM phones',
+    file: 'Falcon-1.5.2-arm64-v8a.apk',
+    format: '.apk',
+    note: 'APK inside a GitHub Actions artifact ZIP from PR run #7.',
+    checksum: false,
+    url: artifact(18345428483),
+  },
+  {
+    id: 'android-arm',
+    platform: 'Android · armeabi-v7a',
+    systems: 'Android 8.0+, 32-bit ARM phones',
+    file: 'Falcon-1.5.2-armeabi-v7a.apk',
+    format: '.apk',
+    note: 'APK inside a GitHub Actions artifact ZIP from PR run #7.',
+    checksum: false,
+    url: artifact(18346666791),
+  },
+  {
+    id: 'android-x86',
+    platform: 'Android · x86_64',
+    systems: 'Android 8.0+, emulator/x86_64 devices',
+    file: 'Falcon-1.5.2-x86_64.apk',
+    format: '.apk',
+    note: 'APK inside a GitHub Actions artifact ZIP from PR run #7.',
+    checksum: false,
+    url: artifact(18346881667),
+  },
 ];
 
-export const downloadUrl = (file: string) => `${RELEASE}/download/${file}`;
+export const downloadUrl = (file: string, explicitUrl?: string) => explicitUrl ?? `${RELEASE_DOWNLOAD}/${file}`;
 
-export const platforms = ['Windows', 'Linux'];
+export const platforms = ['Windows', 'Linux', 'macOS', 'Android'];
 
 // Seconds from starting the program to being in a new world (render distance 8, same seed).
 export const startup = {
@@ -161,6 +207,18 @@ export const shots = [
 ];
 
 export const changelog = [
+  {
+    version: '1.5.2-beta.1',
+    date: '31 December 2026',
+    summary: 'Android APK artifacts, offline single-player profiles, and the launcher/client prerelease.',
+    items: [
+      'Android APK artifacts for arm64-v8a, armeabi-v7a and x86_64 are linked from the successful PR workflow run #7.',
+      'Add a locally named offline single-player profile with a deterministic offline UUID.',
+      'Keep Microsoft sign-in available, including switching from an offline profile to a saved Microsoft account.',
+      'Offline mode is single-player only; multiplayer and online account features are disabled.',
+      'Set the Android app display name.',
+    ],
+  },
   {
     version: '1.5.2',
     date: '31 December 2026',
@@ -335,9 +393,9 @@ export const faq = [
   { q: 'Is Falcon made by Mojang or Microsoft?', a: 'No. It is an independent project, not approved by or connected to Mojang or Microsoft. “Minecraft” is a trademark of Mojang Synergies AB.' },
   {
     q: 'Which systems does it run on?',
-    a: 'Windows 10 and 11 (64-bit), and 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later, current Arch). The Linux launcher shows its window with WebKitGTK 4.1 (on Debian and Ubuntu: sudo apt install libwebkit2gtk-4.1-0). There is no macOS download at the moment.',
+    a: 'Windows 10 and 11 (64-bit), 64-bit Linux with glibc 2.35 or newer, macOS 13+ (x86_64 in this beta), and Android 8.0+ (APK artifacts for arm64-v8a, armeabi-v7a and x86_64). The Linux launcher shows its window with WebKitGTK 4.1 (on Debian and Ubuntu: sudo apt install libwebkit2gtk-4.1-0).',
   },
-  { q: 'Do I need to buy Minecraft?', a: 'Yes. The launcher only works for a Microsoft account that owns Minecraft: Java Edition, and the client checks it again before it opens.' },
+  { q: 'Do I need to buy Minecraft?', a: 'For online play, yes. Falcon also has a locally named offline single-player profile; online features still use your Microsoft account.' },
   { q: 'Do I need Java installed?', a: 'No. Falcon is a native C++ program with no JVM. It does read the files of a copy of the game you own — the launcher downloads the assets for you — but it never starts Java.' },
   {
     q: 'What does the launcher download?',

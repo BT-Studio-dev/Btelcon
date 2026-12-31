@@ -581,6 +581,13 @@ void test_game_file_install() {
     CHECK(http.count("DOWNLOAD", GameFiles::assetObjectUrl(sha1Hex("OGGSOUND"))) == 1);
     CHECK(http.count("DOWNLOAD", m.tables.url) == 1);  // (and the tables are not fetched again)
 
+    // A damaged file with the right length is not considered installed: it is fetched and verified again.
+    const fs::path sound = dir / "assets/minecraft/sounds/mob/cow/say1.ogg";
+    writeFileAtomic(sound, "BADSOUND");  // the same eight bytes as OGGSOUND
+    CHECK(files.install("26.4", progress, cancel).ok());
+    CHECK(readFile(sound, text) && text == "OGGSOUND");
+    CHECK(http.count("DOWNLOAD", GameFiles::assetObjectUrl(sha1Hex("OGGSOUND"))) == 2);
+
     // tables that are not the ones this launcher names are fetched again (a launcher of a newer release names newer ones)
     {
         DataTablesSource newer = m.tables;
@@ -746,6 +753,7 @@ struct Events {
     std::vector<json> states;
     std::vector<bool> running;
     std::vector<json> answers;  // the answers that came later, through emit ({"id": ...})
+    std::vector<std::string> folders;
     bool quit = false;
     // The stand-in for the sign-in window: how the "player" answers (ok, cancel, denied, badstate, window, hang = never), and what it was asked.
     std::string signInMode = "ok";
@@ -790,6 +798,10 @@ AppHooks hooksFor(Events& e) {
         e.running.push_back(r);
     };
     h.quit = [&e] { e.quit = true; };
+    h.openFolder = [&e](const std::string& path) {
+        std::lock_guard<std::mutex> lock(e.mutex);
+        e.folders.push_back(path);
+    };
     return h;
 }
 
@@ -830,6 +842,28 @@ void test_messages() {
     CHECK(parse(app.handleMessage(R"({"id":6,"method":"setSetting","params":{"key":"nonsense","value":1}})"))["error"]["code"] == "bad_setting");
     (void)app.handleMessage(R"({"id":7,"method":"quit"})");
     CHECK(events.quit);
+}
+
+void test_folder_and_theme_messages() {
+    const fs::path home = freshFolder("folder-theme");
+    _putenv_s("FALCON_LAUNCHER_HOME", home.string().c_str());
+    FakeHttp http;
+    Events events;
+    AppOptions options;
+    options.mockState = "home";
+    App app(http, options, hooksFor(events), Blob{});
+    (void)app.handleMessage(R"({"id":1,"method":"uiReady"})");
+    CHECK(parse(app.handleMessage(R"({"id":2,"method":"setSetting","params":{"key":"darkTheme","value":true}})"))["ok"].get<bool>());
+    CHECK(parse(app.stateJson())["settings"]["darkTheme"].get<bool>());
+    CHECK(parse(app.handleMessage(R"({"id":3,"method":"openFolder","params":{"which":"game"}})"))["ok"].get<bool>());
+    {
+        std::lock_guard<std::mutex> lock(events.mutex);
+        CHECK(events.folders.size() == 1);
+        CHECK(events.folders.front().find("game") != std::string::npos);
+    }
+    App restarted(http, options, hooksFor(events), Blob{});
+    (void)restarted.handleMessage(R"({"id":4,"method":"uiReady"})");
+    CHECK(parse(restarted.stateJson())["settings"]["darkTheme"].get<bool>());
 }
 
 void test_mock_states() {
@@ -1251,6 +1285,7 @@ void test_mods_parts() {
     CHECK(Modrinth::imageMime(std::string("\x89PNG\r\n\x1a\n....", 12)) == "image/png");
     CHECK(Modrinth::imageMime("\xFF\xD8\xFF\xE0....") == "image/jpeg");
     CHECK(Modrinth::imageMime("GIF89a....") == "image/gif");
+    CHECK(Modrinth::imageMime("BM....") == "image/bmp");
     CHECK(Modrinth::imageMime(std::string("RIFF\x10\0\0\0WEBPVP8 ", 16)) == "image/webp");
     CHECK(Modrinth::imageMime("<svg xmlns='http://www.w3.org/2000/svg'></svg>") == "image/svg+xml");
     CHECK(Modrinth::imageMime("<?xml version='1.0'?><svg></svg>") == "image/svg+xml");
@@ -1369,6 +1404,149 @@ void test_mods_network() {
     missing.url = "https://cdn.modrinth.com/data/none.jar";
     missing.filename = "none.jar";
     CHECK(api.install(missing, "None", dir / "mods", cancel).error.code == "http" && !fs::exists(dir / "mods" / "none.jar"));
+}
+
+json answerOf(Events& events, int id);
+
+void test_mod_icon_batch_and_fallback() {
+    const std::string ordinaryA = "https://cdn.modrinth.com/data/A/icon.png";
+    const std::string rawA = "https://cdn-raw.modrinth.com/data/A/icon.png";
+    const std::string ordinaryB = "https://cdn.modrinth.com/data/B/icon.png";
+    const std::string ordinaryC = "https://cdn.modrinth.com/data/C/icon.png";
+    const std::string rawC = "https://cdn-raw.modrinth.com/data/C/icon.png";
+    const std::string reply = R"({"hits":[
+      {"project_id":"A","slug":"a","title":"A","icon_url":"https://cdn.modrinth.com/data/A/icon.png","raw_icon_url":"https://cdn-raw.modrinth.com/data/A/icon.png"},
+      {"project_id":"B","slug":"b","title":"B","icon_url":"https://cdn.modrinth.com/data/B/icon.png","raw_icon_url":"https://evil.example/raw.png"},
+      {"project_id":"C","slug":"c","title":"C","icon_url":"https://cdn.modrinth.com/data/C/icon.png"}
+    ],"offset":0,"limit":20,"total_hits":3})";
+
+    // Parsing prefers a valid uploaded artwork address, but an untrusted raw address falls back to the ordinary one.
+    const auto parsed = Modrinth::parseSearch(reply);
+    CHECK(parsed.ok() && parsed->hits.size() == 3);
+    if (parsed.ok() && parsed->hits.size() == 3) {
+        CHECK(parsed->hits[0].iconUrl == rawA && parsed->hits[0].fallbackIconUrl == ordinaryA);
+        CHECK(parsed->hits[1].iconUrl == ordinaryB && parsed->hits[1].fallbackIconUrl.empty());
+        CHECK(parsed->hits[2].iconUrl == ordinaryC && parsed->hits[2].fallbackIconUrl.empty());
+    }
+
+    const auto shaderParsed = Modrinth::parseShaderSearch(R"({"hits":[{"project_id":"A","slug":"a","title":"A shader","icon_url":"https://cdn.modrinth.com/data/A/icon.png","raw_icon_url":"https://cdn-raw.modrinth.com/data/A/icon.png"}],"offset":0,"limit":20,"total_hits":1})");
+    CHECK(shaderParsed.ok() && shaderParsed->hits.size() == 1);
+    if (shaderParsed.ok() && shaderParsed->hits.size() == 1) {
+        CHECK(shaderParsed->hits[0].iconUrl == rawA && shaderParsed->hits[0].fallbackIconUrl == ordinaryA);
+    }
+
+    // One batch lookup supplies metadata for the whole page. Invalid raw addresses are ignored; a project absent from
+    // the response leaves the search hit alone, and no per-project requests are needed.
+    FakeHttp http;
+    Modrinth api(http);
+    ModQuery query;
+    query.text = "batch";
+    http.on("GET", api.searchUrl(query), {FakeHttp::reply(200, reply)});
+    const std::string batchUrl = "https://api.modrinth.com/v2/projects?" + formEncode({{"ids", R"(["A","B","C"])"}});
+    const std::string batchReply = R"([
+      {"id":"A","icon_url":"https://cdn.modrinth.com/data/A/icon.png","raw_icon_url":"https://cdn-raw.modrinth.com/data/A/icon.png"},
+      {"id":"B","icon_url":"https://cdn.modrinth.com/data/B/icon.png","raw_icon_url":"https://evil.example/raw.png"},
+      {"id":"C","icon_url":"https://cdn.modrinth.com/data/C/icon.png","raw_icon_url":"https://cdn-raw.modrinth.com/data/C/icon.png"}
+    ])";
+    http.on("GET", batchUrl, {FakeHttp::reply(200, batchReply)});
+    const auto page = api.search(query);
+    CHECK(page.ok() && page->hits.size() == 3);
+    if (page.ok() && page->hits.size() == 3) {
+        CHECK(page->hits[0].iconUrl == rawA && page->hits[0].fallbackIconUrl == ordinaryA);
+        CHECK(page->hits[1].iconUrl == ordinaryB);
+        CHECK(page->hits[2].iconUrl == rawC && page->hits[2].fallbackIconUrl == ordinaryC);
+    }
+    CHECK(http.count("GET", batchUrl) == 1);
+    CHECK(http.count("GET", "https://api.modrinth.com/v2/project/A") == 0);
+
+    // A batch transport failure and a malformed batch answer are not search failures: the ordinary icons remain usable.
+    FakeHttp failedHttp;
+    Modrinth failedApi(failedHttp);
+    ModQuery failedQuery;
+    failedQuery.text = "failed batch";
+    failedHttp.on("GET", failedApi.searchUrl(failedQuery), {FakeHttp::reply(200, reply)});
+    const std::string failedBatchUrl = "https://api.modrinth.com/v2/projects?" + formEncode({{"ids", R"(["A","B","C"])"}});
+    failedHttp.on("GET", failedBatchUrl, {FakeHttp::unreachable(), FakeHttp::reply(200, "not json")});
+    const auto first = failedApi.search(failedQuery);
+    const auto second = failedApi.search(failedQuery);
+    CHECK(first.ok() && second.ok() && first->hits.size() == 3 && second->hits.size() == 3);
+    if (first.ok() && second.ok() && first->hits.size() == 3 && second->hits.size() == 3) {
+        CHECK(first->hits[1].iconUrl == ordinaryB && second->hits[2].iconUrl == ordinaryC);
+    }
+    CHECK(failedHttp.count("GET", failedBatchUrl) == 2);
+
+    // A preferred raw address that cannot be downloaded falls back to the ordinary picture; a successful preferred
+    // picture does not fetch the fallback. BMP is a picture the page can display too.
+    const std::string png("\x89PNG\r\n\x1a\n and some more", 20);
+    FakeHttp iconHttp;
+    Modrinth iconApi(iconHttp);
+    iconHttp.on("GET", rawA, {FakeHttp::reply(404, "{}")});
+    iconHttp.on("GET", ordinaryA, {FakeHttp::reply(200, png)});
+    const auto fallback = iconApi.icons({rawA}, {ordinaryA});
+    CHECK(fallback.size() == 1 && fallback[0].rfind("data:image/png;base64,", 0) == 0);
+    CHECK(iconHttp.count("GET", rawA) == 1 && iconHttp.count("GET", ordinaryA) == 1);
+
+    const std::string rawB = "https://cdn-raw.modrinth.com/data/B/icon.png";
+    iconHttp.on("GET", rawB, {FakeHttp::reply(200, png)});
+    iconHttp.on("GET", ordinaryB, {FakeHttp::reply(200, png)});
+    const auto preferred = iconApi.icons({rawB}, {ordinaryB});
+    CHECK(preferred.size() == 1 && preferred[0].rfind("data:image/png;base64,", 0) == 0);
+    CHECK(iconHttp.count("GET", ordinaryB) == 0);
+    iconHttp.on("GET", rawC, {FakeHttp::reply(200, std::string("BM....", 6))});
+    const auto bmp = iconApi.icons({rawC});
+    CHECK(bmp.size() == 1 && bmp[0].rfind("data:image/bmp;base64,", 0) == 0);
+
+    // The app passes the fallback through its real search task, rather than only the standalone API doing so.
+    _putenv_s("FALCON_LAUNCHER_HOME", freshFolder("mod-icon-app").string().c_str());
+    FakeHttp appHttp;
+    Modrinth appApi(appHttp);
+    ModQuery appQuery;
+    appQuery.gameVersion = "26.4";
+    const std::string appReply = R"({"hits":[{"project_id":"A","slug":"a","title":"A","icon_url":"https://cdn.modrinth.com/data/A/icon.png"}],"offset":0,"limit":20,"total_hits":1})";
+    appHttp.on("GET", appApi.searchUrl(appQuery), {FakeHttp::reply(200, appReply)});
+    const std::string appBatchUrl = "https://api.modrinth.com/v2/projects?" + formEncode({{"ids", R"(["A"])"}});
+    appHttp.on("GET", appBatchUrl, {FakeHttp::reply(200, R"([{"id":"A","icon_url":"https://cdn.modrinth.com/data/A/icon.png","raw_icon_url":"https://cdn-raw.modrinth.com/data/A/icon.png"}])")});
+    appHttp.on("GET", rawA, {FakeHttp::unreachable()});
+    appHttp.on("GET", ordinaryA, {FakeHttp::reply(200, png)});
+    Events events;
+    AppOptions options;
+    App app(appHttp, options, hooksFor(events), Blob{});
+    (void)app.handleMessage(R"({"id":80,"method":"searchMods","params":{"query":""}})");
+    const json found = answerOf(events, 80);
+    const bool answered = found.is_object() && found.value("ok", false);
+    CHECK(answered);
+    if (answered && found["result"].contains("hits") && found["result"]["hits"].size() == 1) {
+        CHECK(found["result"]["hits"][0]["icon"].get<std::string>().rfind("data:image/png;base64,", 0) == 0);
+    }
+    app.waitIdle();
+    app.shutdown();
+
+    // Shader searches have their own result type and task; they must pass the same fallback through.
+    _putenv_s("FALCON_LAUNCHER_HOME", freshFolder("shader-icon-app").string().c_str());
+    FakeHttp shaderHttp;
+    Modrinth shaderApi(shaderHttp);
+    ShaderQuery shaderQuery;
+    shaderQuery.gameVersion = "26.4";
+    const std::string shaderReply = R"({"hits":[{"project_id":"A","slug":"a","title":"A shader","icon_url":"https://cdn.modrinth.com/data/A/icon.png"}],"offset":0,"limit":20,"total_hits":1})";
+    shaderHttp.on("GET", shaderApi.searchShadersUrl(shaderQuery), {FakeHttp::reply(200, shaderReply)});
+    const std::string shaderBatchUrl = "https://api.modrinth.com/v2/projects?" + formEncode({{"ids", R"(["A"])"}});
+    shaderHttp.on("GET", shaderBatchUrl, {FakeHttp::reply(200, R"([{"id":"A","icon_url":"https://cdn.modrinth.com/data/A/icon.png","raw_icon_url":"https://cdn-raw.modrinth.com/data/A/icon.png"}])")});
+    shaderHttp.on("GET", rawA, {FakeHttp::unreachable()});
+    shaderHttp.on("GET", ordinaryA, {FakeHttp::reply(200, png)});
+    Events shaderEvents;
+    AppOptions shaderOptions;
+    shaderOptions.gameVersion = "26.4";
+    App shaderApp(shaderHttp, shaderOptions, hooksFor(shaderEvents), Blob{});
+    (void)shaderApp.handleMessage(R"({"id":81,"method":"searchShaders","params":{"query":""}})");
+    const json shaderFound = answerOf(shaderEvents, 81);
+    const bool shaderAnswered = shaderFound.is_object() && shaderFound.value("ok", false);
+    CHECK(shaderAnswered);
+    if (shaderAnswered && shaderFound["result"].contains("hits") && shaderFound["result"]["hits"].size() == 1) {
+        CHECK(shaderFound["result"]["hits"][0]["icon"].get<std::string>().rfind("data:image/png;base64,", 0) == 0);
+    }
+    CHECK(shaderHttp.count("GET", shaderBatchUrl) == 1);
+    shaderApp.waitIdle();
+    shaderApp.shutdown();
 }
 
 // The messages: the answers of searchMods and installMod come through hooks.emit, not as the return value.
@@ -1501,58 +1679,24 @@ std::string storedZip(const std::vector<std::pair<std::string, std::string>>& fi
     return out;
 }
 
-// Optimization mods (Sodium and the like) are not installed, however they are asked for: marked in the search, refused before the download, refused after it by what the jar says.
-void test_mods_blocker() {
+// Optimization and dependency-related projects are valid Modrinth results. Falcon downloads them,
+// but does not claim to execute Java JAR mods itself.
+void test_mods_allow_all() {
     const std::string reply = R"({"hits":[
-      {"project_id":"AANobbMI","slug":"sodium","title":"Sodium","description":"d","author":"a","categories":["fabric"]},
+      {"project_id":"AANobbMI","slug":"sodium","title":"Sodium","description":"d","author":"a","categories":["fabric"],"icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon.webp","raw_icon_url":"https://cdn-raw.modrinth.com/data/AANobbMI/icon.png"},
       {"project_id":"NEWSPEED","slug":"brand-new-speedup","title":"Brand New Speedup","description":"d","author":"a","display_categories":["fabric"],"categories":["fabric","optimization"]},
       {"project_id":"P7dR8mSH","slug":"fabric-api","title":"Fabric API","description":"d","author":"a","categories":["fabric","library"]}
     ],"offset":0,"limit":20,"total_hits":3})";
     const auto page = Modrinth::parseSearch(reply);
     CHECK(page.ok() && page->hits.size() == 3);
     if (page.ok() && page->hits.size() == 3) {
-        CHECK(page->hits[0].blocked && page->hits[0].blockedReason.find("never will be") != std::string::npos);                      // a known one, by its slug
-        CHECK(page->hits[1].blocked && page->hits[1].blockedReason.find("Optimization on Modrinth") != std::string::npos);           // one nobody listed: Modrinth's category
-        CHECK(!page->hits[2].blocked && page->hits[2].blockedReason.empty());
+        CHECK(page->hits[0].iconUrl == "https://cdn-raw.modrinth.com/data/AANobbMI/icon.png");  // the uploaded artwork, not a transformed CDN copy
+        CHECK(page->hits[1].title == "Brand New Speedup" && page->hits[2].title == "Fabric API");
     }
-    // a project's page, and a list of them: every category counts, the extra ones too
-    const auto projects = Modrinth::parseProjects(R"([{"id":"X1","slug":"shiny","title":"Shiny","categories":["decoration"],"additional_categories":["optimization"]},{"id":"X2","slug":"modmenu","title":"Mod Menu","categories":["utility"]}])");
-    CHECK(projects.ok() && projects->size() == 2 && (*projects)[0].categories.size() == 2 && (*projects)[1].slug == "modmenu");
-    CHECK(Modrinth::parseProjects(R"({"id":"X3","slug":"one","title":"One","categories":[]})").ok() && !Modrinth::parseProjects("nonsense").ok());
-    // a version says which projects it needs; only the required ones count
-    const std::string needed = json::array({json{{"id", "REL00001"}, {"version_number", "1"}, {"version_type", "release"}, {"loaders", json::array({"fabric"})},
-                                                  {"dependencies", json::array({json{{"project_id", "AANobbMI"}, {"dependency_type", "required"}}, json{{"project_id", "OPTIONAL"}, {"dependency_type", "optional"}}, json{{"project_id", "bad id!"}, {"dependency_type", "required"}}})},
-                                                  {"files", json::array({json{{"filename", "a.jar"}, {"primary", true}, {"url", "https://cdn.modrinth.com/data/X/a.jar"}, {"size", 5}, {"hashes", {{"sha1", std::string(40, 'c')}}}}})}}})
-                                .dump();
-    const auto picked = Modrinth::pickFile(needed, "SHADERIS");
-    CHECK(picked.ok() && picked->requiredProjects == std::vector<std::string>{"AANobbMI"});
 
-    // the check against the network: a known one, one by category, a harmless one, and no answer (nothing is installed that was not checked)
-    const fs::path dir = freshFolder("modsblock");
+    const fs::path dir = freshFolder("mods-allow-all");
     FakeHttp http;
     Modrinth api(http);
-    http.on("GET", "https://api.modrinth.com/v2/project/AANobbMI", {FakeHttp::reply(200, R"({"id":"AANobbMI","slug":"sodium","title":"Sodium","categories":["fabric"]})")});
-    http.on("GET", "https://api.modrinth.com/v2/project/NEWSPEED", {FakeHttp::reply(200, R"({"id":"NEWSPEED","slug":"brand-new-speedup","title":"Brand New Speedup","categories":["fabric","optimization"]})")});
-    http.on("GET", "https://api.modrinth.com/v2/project/FINE0001", {FakeHttp::reply(200, R"({"id":"FINE0001","slug":"modmenu","title":"Mod Menu","categories":["fabric","utility"]})")});
-    http.on("GET", "https://api.modrinth.com/v2/project/DOWN0001", {FakeHttp::unreachable()});
-    const auto known = api.vetProject("AANobbMI");
-    CHECK(known.ok() && known->blocked);
-    const auto filed = api.vetProject("NEWSPEED");
-    CHECK(filed.ok() && filed->blocked);
-    const auto fine = api.vetProject("FINE0001");
-    CHECK(fine.ok() && !fine->blocked);
-    CHECK(api.vetProject("DOWN0001").error.code == "network" && api.vetProject("../evil").error.code == "bad_project");
-
-    // what a version needs: Iris-like mods need Sodium; one that needs only a harmless library is fine; none needed asks nothing
-    const std::string list = "https://api.modrinth.com/v2/projects?" + formEncode({{"ids", R"(["AANobbMI","FINE0001"])"}});
-    http.on("GET", list, {FakeHttp::reply(200, R"([{"id":"AANobbMI","slug":"sodium","title":"Sodium","categories":["fabric"]},{"id":"FINE0001","slug":"modmenu","title":"Mod Menu","categories":["utility"]}])")});
-    ModFile shaderish;
-    shaderish.requiredProjects = {"AANobbMI", "FINE0001"};
-    const auto needs = api.vetDependencies(shaderish, "Shaderish");
-    CHECK(needs.ok() && needs->blocked && needs->reason.find("Shaderish needs Sodium") != std::string::npos);
-    CHECK(api.vetDependencies(ModFile{}, "Nothing").ok() && !api.vetDependencies(ModFile{}, "Nothing")->blocked);
-
-    // the jar itself: a blocked mod under another name is refused after the download and nothing stays; a jar that needs one too; a harmless one is kept
     std::atomic<bool> cancel{false};
     const auto download = [&](const std::string& jar, const std::string& name) {
         const std::string url = "https://cdn.modrinth.com/data/RENAMED1/versions/V1/" + name;
@@ -1565,53 +1709,46 @@ void test_mods_blocker() {
         file.size = jar.size();
         return api.install(file, "Some Mod", dir / "mods", cancel);
     };
-    const auto renamed = download(storedZip({{"fabric.mod.json", R"({"schemaVersion":1,"id":"sodium","version":"1","name":"Sodium"})"}}), "totally-different.jar");
-    CHECK(!renamed.ok() && renamed.error.code == "optimization_mod" && !fs::exists(dir / "mods" / "totally-different.jar"));
+    // A known optimization mod and a mod which declares one as a dependency are both kept.
+    const auto sodium = download(storedZip({{"fabric.mod.json", R"({"schemaVersion":1,"id":"sodium","version":"1","name":"Sodium"})"}}), "sodium.jar");
+    CHECK(sodium.ok() && fs::exists(dir / "mods" / "sodium.jar"));
     const auto dependent = download(storedZip({{"fabric.mod.json", R"({"schemaVersion":1,"id":"shaderish","version":"1","depends":{"sodium":">=0.5","fabricloader":"*"}})"}}), "shaderish.jar");
-    CHECK(!dependent.ok() && dependent.error.code == "optimization_mod" && dependent.error.message.find("needs sodium") != std::string::npos && !fs::exists(dir / "mods" / "shaderish.jar"));
+    CHECK(dependent.ok() && fs::exists(dir / "mods" / "shaderish.jar"));
     const auto harmless = download(storedZip({{"fabric.mod.json", R"({"schemaVersion":1,"id":"modmenu","version":"1","name":"Mod Menu"})"}}), "modmenu.jar");
     CHECK(harmless.ok() && fs::exists(dir / "mods" / "modmenu.jar"));
-    const auto library = download(storedZip({{"com/example/Thing.class", "x"}}), "library.jar");  // (no mod information: nothing to judge by)
-    CHECK(library.ok());
     int leftovers = 0;
     for (const auto& entry : fs::directory_iterator(dir / "mods")) leftovers += entry.path().extension() == ".part" ? 1 : 0;
     CHECK(leftovers == 0);
 
-    // through the app: the search says which are blocked, the install is refused with its reason (nothing downloaded), and the mods folder is looked at too
-    const fs::path home = freshFolder("modsblockapp");
+    // The real app path does not ask a project/dependency blocking service before downloading.
+    const fs::path home = freshFolder("mods-allow-all-app");
     _putenv_s("FALCON_LAUNCHER_HOME", home.string().c_str());
     FakeHttp appHttp;
     Modrinth appApi(appHttp);
     ModQuery q;
     q.gameVersion = "26.4";
     appHttp.on("GET", appApi.searchUrl(q), {FakeHttp::reply(200, reply)});
-    appHttp.on("GET", "https://api.modrinth.com/v2/project/AANobbMI", {FakeHttp::reply(200, R"({"id":"AANobbMI","slug":"sodium","title":"Sodium","categories":["fabric"]})")});
-    fs::create_directories(home / "mods");
-    {
-        std::ofstream out(home / "mods" / "sodium-fabric-0.5.jar", std::ios::binary);
-        const std::string jar = storedZip({{"fabric.mod.json", R"({"schemaVersion":1,"id":"sodium","version":"0.5","name":"Sodium"})"}});
-        out.write(jar.data(), static_cast<std::streamsize>(jar.size()));
-        std::ofstream modmenuFile(home / "mods" / "modmenu.jar", std::ios::binary);
-        const std::string ok = storedZip({{"fabric.mod.json", R"({"schemaVersion":1,"id":"modmenu","version":"1"})"}});
-        modmenuFile.write(ok.data(), static_cast<std::streamsize>(ok.size()));
-    }
+    const std::string appJar = storedZip({{"fabric.mod.json", R"({"schemaVersion":1,"id":"sodium","version":"0.5","name":"Sodium"})"}});
+    const std::string appJarUrl = "https://cdn.modrinth.com/data/AANobbMI/versions/REL00001/sodium.jar";
+    appHttp.on("GET", appApi.versionsUrl("AANobbMI", "26.4", ""), {FakeHttp::reply(200, versionsReply(appJarUrl, sha1Hex(appJar), appJar.size(), "sodium.jar"))});
+    appHttp.on("GET", appJarUrl, {FakeHttp::reply(200, appJar)});
     Events events;
     AppOptions options;
     App app(appHttp, options, hooksFor(events), Blob{});
     (void)app.handleMessage(R"({"id":40,"method":"searchMods","params":{"query":""}})");
     const json found = answerOf(events, 40);
-    CHECK(found["ok"].get<bool>() && found["result"]["hits"].size() == 3 && found["result"]["hits"][0]["blocked"].get<bool>() && found["result"]["hits"][1]["blocked"].get<bool>() && !found["result"]["hits"][2]["blocked"].get<bool>());
-    CHECK(!found["result"]["hits"][0]["blockedReason"].get<std::string>().empty());
+    CHECK(found["ok"].get<bool>() && found["result"]["hits"].size() == 3);
+    CHECK(!found["result"]["hits"][0].contains("blocked") && !found["result"]["hits"][1].contains("blocked"));
     (void)app.handleMessage(R"({"id":41,"method":"installMod","params":{"projectId":"AANobbMI","title":"Sodium","loader":""}})");
-    const json refused = answerOf(events, 41);
-    CHECK(!refused["ok"].get<bool>() && refused["error"]["code"] == "optimization_mod" && refused["error"]["message"].get<std::string>().find("Sodium") != std::string::npos);
+    const json installed = answerOf(events, 41);
+    CHECK(installed["ok"].get<bool>() && installed["result"]["file"] == "sodium.jar");
     app.waitIdle();
+    CHECK(fs::exists(home / "mods" / "sodium.jar"));
     const json state = parse(app.stateJson());
-    CHECK(state["mods"]["busy"].empty() && !state["mods"]["installed"].contains("AANobbMI"));
-    CHECK(state["mods"]["blocked"].size() == 1 && state["mods"]["blocked"][0]["file"] == "sodium-fabric-0.5.jar" && !state["mods"]["blocked"][0]["reason"].get<std::string>().empty());
+    CHECK(state["mods"]["busy"].empty() && state["mods"]["installed"].contains("AANobbMI") && !state["mods"].contains("blocked"));
 
-    // the demo mode refuses the same way (its first sample is filed under Optimization)
-    _putenv_s("FALCON_LAUNCHER_HOME", freshFolder("modsblockdemo").string().c_str());
+    // The demo follows the same policy, including its optimization-categorized sample.
+    _putenv_s("FALCON_LAUNCHER_HOME", freshFolder("mods-allow-all-demo").string().c_str());
     _putenv_s("FALCON_LAUNCHER_MOCK_SPEED", "0.02");
     {
         FakeHttp demoHttp;
@@ -1622,11 +1759,12 @@ void test_mods_blocker() {
         (void)demo.handleMessage(R"({"id":1,"method":"uiReady"})");
         (void)demo.handleMessage(R"({"id":50,"method":"searchMods","params":{"query":"lighting"}})");
         const json lighting = answerOf(demoEvents, 50);
-        CHECK(lighting["result"]["hits"].size() == 1 && lighting["result"]["hits"][0]["blocked"].get<bool>());
+        CHECK(lighting["result"]["hits"].size() == 1 && !lighting["result"]["hits"][0].contains("blocked"));
         (void)demo.handleMessage(R"({"id":51,"method":"installMod","params":{"projectId":"mock0001","title":"Sample Lighting"}})");
-        const json no = answerOf(demoEvents, 51);
-        CHECK(!no["ok"].get<bool>() && no["error"]["code"] == "optimization_mod");
+        const json done = answerOf(demoEvents, 51);
+        CHECK(done["ok"].get<bool>());
         demo.waitIdle();
+        CHECK(parse(demo.stateJson())["mods"]["installed"].contains("mock0001"));
     }
     _putenv_s("FALCON_LAUNCHER_MOCK_SPEED", "1");
 }
@@ -1761,6 +1899,7 @@ int main() {
     test_bundled_client();
     test_signature_report();
     test_messages();
+    test_folder_and_theme_messages();
     test_mock_states();
     test_mock_flow();
     test_sign_in_outcomes();
@@ -1769,8 +1908,9 @@ int main() {
     test_not_configured_and_errors();
     test_mods_parts();
     test_mods_network();
+    test_mod_icon_batch_and_fallback();
     test_mods_messages();
-    test_mods_blocker();
+    test_mods_allow_all();
     test_launcher_update();
     if (g_failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.text.InputType;
@@ -28,6 +30,7 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -41,16 +44,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private native int nativeRun(byte[] home, byte[] roots, byte[][] arguments, byte[] token);
     private native void nativeSurface(android.view.Surface surface);
     private native void nativeTouch(int phase, int finger, float x, float y);
-    private native void nativeKey(int key, boolean down, int mods);
+    private native void nativeKey(int key, int action, int mods);
     private native void nativeChar(int codePoint);
     private native void nativeClose();
 
-    private static final int LINES = 720;  // the picture is drawn this many pixels high at most and scaled up: a phone's GPU is far from a desktop's
+    private static final int LINES = 540;  // the picture is drawn this many pixels high at most and scaled up: a phone's GPU is far from a desktop's
 
     private Screen screen;
     private Thread game;
     private float scale = 1.0f;
     private volatile String error;
+
+    // An IME can send a printable key through sendKeyEvent and then commit the same text. Keep the
+    // key's character until this callback finishes; commitText cancels that pending delivery.
+    private final Handler inputHandler = new Handler(Looper.getMainLooper());
+    private final ArrayDeque<Integer> pendingImeChars = new ArrayDeque<>();
+    private boolean imeFlushScheduled;
+    private final Runnable flushImeChars = () -> {
+        imeFlushScheduled = false;
+        while (!pendingImeChars.isEmpty()) nativeChar(pendingImeChars.removeFirst());
+    };
 
     /** The surface, which is also what the on-screen keyboard types into. */
     private final class Screen extends SurfaceView {
@@ -73,7 +86,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             return new BaseInputConnection(this, false) {
                 @Override
                 public boolean commitText(CharSequence text, int position) {
-                    text.codePoints().forEach(GameActivity.this::nativeChar);
+                    GameActivity.this.commitImeText(text);
+                    return true;
+                }
+
+                @Override
+                public boolean sendKeyEvent(KeyEvent event) {
+                    GameActivity.this.dispatchImeKey(event);
                     return true;
                 }
 
@@ -138,6 +157,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             finish();  // started by anything but the launcher
             return;
         }
+        // The game has its own Android process; select and migrate the same app-private folders here too.
+        LauncherActivity.dataDirectory(this);
         words = withBenchmark(words);
         byte[][] arguments = new byte[words.length][];
         for (int i = 0; i < words.length; ++i) arguments[i] = LauncherActivity.utf8(words[i]);
@@ -211,6 +232,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL) {
+            for (int i = 0; i < event.getPointerCount(); ++i) {
+                nativeTouch(3, event.getPointerId(i), event.getX(i) * scale, event.getY(i) * scale);  // cancelled, not a click
+            }
+            return true;
+        }
         if (action == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < event.getPointerCount(); ++i) {
                 nativeTouch(1, event.getPointerId(i), event.getX(i) * scale, event.getY(i) * scale);
@@ -219,14 +246,43 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         int i = event.getActionIndex();
         boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
-        boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_CANCEL;
+        boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP;
         if (down || up) nativeTouch(down ? 0 : 2, event.getPointerId(i), event.getX(i) * scale, event.getY(i) * scale);
         return true;
     }
 
     private void tap(int key) {
-        nativeKey(key, true, 0);
-        nativeKey(key, false, 0);
+        nativeKey(key, 1, 0);  // GLFW press
+        nativeKey(key, 0, 0);  // GLFW release
+    }
+
+    private void commitImeText(CharSequence text) {
+        inputHandler.removeCallbacks(flushImeChars);
+        imeFlushScheduled = false;
+        pendingImeChars.clear();  // committed text supersedes any printable key events from the same IME callback
+        for (int offset = 0; offset < text.length();) {
+            int codePoint = Character.codePointAt(text, offset);
+            nativeChar(codePoint);
+            offset += Character.charCount(codePoint);
+        }
+    }
+
+    private void dispatchImeKey(KeyEvent event) {
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        int key = glfwKey(event.getKeyCode());
+        int mods = (event.isShiftPressed() ? 1 : 0) | (event.isCtrlPressed() ? 2 : 0) | (event.isAltPressed() ? 4 : 0);
+        int action = !down ? 0 : event.getRepeatCount() > 0 ? 2 : 1;  // GLFW release / press / repeat
+        if (key != 0) nativeKey(key, action, mods);
+        if (down && !event.isCtrlPressed()) {
+            int typed = event.getUnicodeChar();
+            if (typed >= 32) {
+                pendingImeChars.addLast(typed);
+                if (!imeFlushScheduled) {
+                    imeFlushScheduled = true;
+                    inputHandler.post(flushImeChars);
+                }
+            }
+        }
     }
 
     @Override
@@ -234,7 +290,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         int key = glfwKey(event.getKeyCode());
         int mods = (event.isShiftPressed() ? 1 : 0) | (event.isCtrlPressed() ? 2 : 0) | (event.isAltPressed() ? 4 : 0);
-        if (key != 0) nativeKey(key, down, mods);
+        int action = !down ? 0 : event.getRepeatCount() > 0 ? 2 : 1;  // GLFW release / press / repeat
+        if (key != 0) nativeKey(key, action, mods);
         if (down && !event.isCtrlPressed()) {
             int typed = event.getUnicodeChar();
             if (typed >= 32) nativeChar(typed);

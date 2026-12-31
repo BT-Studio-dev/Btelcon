@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cmath>
 #include <fstream>
 #include <string>
 
@@ -56,6 +55,10 @@ TouchControls::TouchControls(Window& window, const GameOptions& options, std::fi
     std::string name;
     float x = 0.0f, y = 0.0f;
     while (in >> name >> x >> y) {
+        if (name == "visible") {
+            visible_ = x != 0.0f;
+            continue;
+        }
         for (std::size_t i = 0; i < kLooks.size(); ++i) {
             if (name == kLooks[i].name) place(static_cast<int>(i), x, y);
         }
@@ -74,6 +77,7 @@ void TouchControls::place(int id, float x, float y) {
 
 void TouchControls::save() const {
     std::ofstream out(file_, std::ios::trunc);
+    out << "visible " << (visible_ ? 1 : 0) << ' ' << 0.0f << ' ' << 0.0f << '\n';
     for (std::size_t i = 0; i < kLooks.size(); ++i) out << kLooks[i].name << ' ' << controls_[i].x << ' ' << controls_[i].y << '\n';
 }
 
@@ -86,24 +90,83 @@ int TouchControls::controlAt(double x, double y, int guiWidth, int guiHeight) co
     return -1;
 }
 
-// Holds or lets go whatever the action is bound to, the way the window would have reported the real key or button.
-void TouchControls::hold(const char* action, bool down) {
-    const std::size_t index = keyMappingIndex(action);
-    if (index >= kKeyMappingCount) return;
-    const KeyId key = options_.keyBindings.key(index);
-    if (key.isUnbound()) return;
-    if (key.type == KeyId::Type::Keyboard) {
-        window_.setSimulatedKey(key.code, down);
-        if (window_.onKey) window_.onKey(key.code, down ? 1 : 0, 0);
-    } else {
-        window_.setSimulatedButton(key.code, down);
-        if (window_.onWorldButton) window_.onWorldButton(key.code, down ? 1 : 0);
+bool TouchInputState::press(const KeyId& key) {
+    const int keyId = id(key);
+    int& holds = holds_[keyId];
+    if (holds == 0) {
+        pending_.erase(std::remove_if(pending_.begin(), pending_.end(), [&](const KeyId& pending) { return id(pending) == keyId; }), pending_.end());
     }
+    return ++holds == 1;
+}
+
+bool TouchInputState::release(const KeyId& key) {
+    const int keyId = id(key);
+    auto it = holds_.find(keyId);
+    if (it == holds_.end() || it->second == 0) return false;
+    if (--it->second > 0) return false;
+    holds_.erase(it);
+    pending_.push_back(key);
+    return true;
+}
+
+std::vector<KeyId> TouchInputState::takeReleases() {
+    std::vector<KeyId> out;
+    for (const KeyId& key : pending_) {
+        if (!holds_.contains(id(key))) out.push_back(key);
+    }
+    pending_.clear();
+    return out;
+}
+
+// Holds or lets go whatever the action is bound to, the way the window would have reported the real key or button.
+bool TouchControls::hold(const char* action, bool down) {
+    const std::size_t index = keyMappingIndex(action);
+    if (index >= kKeyMappingCount) return false;
+    const KeyId key = options_.keyBindings.key(index);
+    if (key.isUnbound()) return false;
+    if (down) {
+        if (!input_.press(key)) return false;  // another finger already holds this binding
+    } else {
+        return input_.release(key);  // the last release is deferred until the next frame's input poll
+    }
+    if (key.type == KeyId::Type::Keyboard) {
+        window_.setSimulatedKey(key.code, true);
+        if (window_.onKey) window_.onKey(key.code, 1, 0);
+    } else {
+        window_.setSimulatedButton(key.code, true);
+        if (window_.onWorldButton) window_.onWorldButton(key.code, 1);
+    }
+    return true;
 }
 
 void TouchControls::tap(const char* action) {
+    // press() also counts additional holders when it returns false. Always pair that press with a release,
+    // but let hold() emit key-down only for the first holder; the release is deferred until after this frame's poll.
     hold(action, true);
     hold(action, false);
+}
+
+void TouchControls::tapKey(int code) {
+    const KeyId key = KeyId::keyboard(code);
+    const bool firstHolder = input_.press(key);
+    if (firstHolder) {
+        window_.setSimulatedKey(code, true);
+        if (window_.onKey) window_.onKey(code, 1, 0);
+    }
+    // Balance every press, including a press on a binding another finger already holds.
+    input_.release(key);
+}
+
+void TouchControls::releaseTaps() {
+    for (const KeyId& key : input_.takeReleases()) {
+        if (key.type == KeyId::Type::Keyboard) {
+            window_.setSimulatedKey(key.code, false);
+            if (window_.onKey) window_.onKey(key.code, 0, 0);
+        } else {
+            window_.setSimulatedButton(key.code, false);
+            if (window_.onWorldButton) window_.onWorldButton(key.code, 0);
+        }
+    }
 }
 
 void TouchControls::steer(Finger& finger, double x, double y) {
@@ -129,9 +192,9 @@ void TouchControls::down(int id, double x, double y, int guiWidth, int guiHeight
     Finger finger;
     finger.x = x;
     finger.y = y;
-    finger.control = controlAt(x, y, guiWidth, guiHeight);
+    finger.control = visible_ ? controlAt(x, y, guiWidth, guiHeight) : -1;
     const int hotbarLeft = (guiWidth - kHotbarWidth) / 2;
-    if (finger.control < 0 && y >= guiHeight - kHotbarHeight && x >= hotbarLeft && x < hotbarLeft + kHotbarWidth) {
+    if (visible_ && finger.control < 0 && y >= guiHeight - kHotbarHeight && x >= hotbarLeft && x < hotbarLeft + kHotbarWidth) {
         const int slot = std::clamp(static_cast<int>((x - hotbarLeft - 1) / 20), 0, 8);
         const std::string action = "key.hotbar." + std::to_string(slot + 1);
         tap(action.c_str());
@@ -142,7 +205,7 @@ void TouchControls::down(int id, double x, double y, int guiWidth, int guiHeight
         return;
     }
     if (finger.control == kPause) {
-        if (window_.onKey) window_.onKey(kGlfwEscape, 1, 0);
+        tapKey(kGlfwEscape);
         return;
     }
     if (finger.control == kSneak) {  // stays down until touched again: two thumbs are busy enough
@@ -189,11 +252,24 @@ void TouchControls::up(int id) {
 
 void TouchControls::releaseAll() {
     while (!fingers_.empty()) up(fingers_.begin()->first);
+    if (sneaking_) {
+        sneaking_ = false;
+        hold("key.sneak", false);
+    }
+    // A menu or a hidden control must not leave a movement key held behind it.
+    releaseTaps();
+}
+
+void TouchControls::toggleVisible() {
+    releaseAll();
+    visible_ = !visible_;
+    save();
 }
 
 void TouchControls::render(GuiGraphics& graphics) const {
     const int width = graphics.guiWidth(), height = graphics.guiHeight();
-    for (std::size_t i = 0; i < controls_.size(); ++i) {
+    if (visible_) {
+        for (std::size_t i = 0; i < controls_.size(); ++i) {
         const Control& c = controls_[i];
         const int cx = static_cast<int>(c.x * width), cy = static_cast<int>(c.y * height);
         bool held = i == kSneak && sneaking_;
@@ -213,7 +289,14 @@ void TouchControls::render(GuiGraphics& graphics) const {
             }
             drawButton(graphics, kx, ky, c.size / 3, "", stick != nullptr);
         }
+        }
     }
+    // Keep a small way back when the controls are hidden; it is outside the look/drag area's important controls.
+    drawButton(graphics, width - 18, 72, 30, visible_ ? "Hide" : "Show", false);
+}
+
+bool TouchControls::onVisibilityButton(double x, double y, int guiWidth) {
+    return x >= guiWidth - 36 && x <= guiWidth && y >= 54 && y <= 90;
 }
 
 void TouchControls::renderClose(GuiGraphics& graphics) { drawButton(graphics, graphics.guiWidth() - 14, 14, 24, "X", false); }

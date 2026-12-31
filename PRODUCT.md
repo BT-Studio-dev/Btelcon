@@ -20,11 +20,11 @@ A native, statically linked launcher (C++ host + React page in the system web vi
 
 ## Operating Context
 
-Desktop window, 1100 × 700 logical pixels (scales with monitor DPI), frameless with a custom title bar. The launcher talks to its C++ host over a small JSON message bridge. Real states: boot, first-run setup, sign-in (and waiting for Microsoft), home (ready, missing files, installing, running, error), not owned, no profile, and local offline single-player. The Mods, Shaders and Logs views are used while playing or debugging. The host renders the page from memory; the page may not load anything from the network (icons arrive as `data:` addresses).
+Desktop window, 1100 × 700 logical pixels (scales with monitor DPI), frameless with a custom title bar. The launcher talks to its C++ host over a small JSON message bridge. Real states: boot, first-run setup, sign-in (and waiting for Microsoft), home (ready, missing files, installing, running, error), not owned, no profile, and a local offline profile for local worlds and offline-mode servers. The Mods, Shaders and Logs views are used while playing or debugging. The host renders the page from memory; the page may not load anything from the network (icons arrive as `data:` addresses).
 
 ## Capabilities and Constraints
 
-- Pages and content that must stay: Home (instance overview: status, Play/Install, game files location, account, About), Mods (Modrinth search, loader filter, install, optimization-mod warning), Shaders (installed packs, Modrinth search, enable/remove), Logs (client log, refresh, copy, open folder), Settings (auto-update, keep open, folders, account sign-out, version), plus Setup and Sign-in flow screens.
+- Pages and content that must stay: Home (instance overview: status, Play/Install, game files location, account, About), Mods (Modrinth search, loader filter, install, JVM runtime-support notice), Shaders (installed packs, Modrinth search, enable/remove), Logs (client log, refresh, copy, open folder), Settings (auto-update, keep open, folders, account sign-out, version), plus Setup and Sign-in flow screens.
 - The UI must remain flat and light: no gradients, glows, slogans or marketing copy (project rule in CLAUDE.md).
 - Every existing message/method call to the host stays working; no host changes are required for a visual/layout redesign.
 - The single-file build constraint stays: Vite + vite-plugin-singlefile, React 18, TypeScript, plain CSS (no Tailwind, no external fonts or images).

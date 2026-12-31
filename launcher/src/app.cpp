@@ -253,14 +253,20 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
         const falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
         enabledShader = gameOptions.getString("shaderPack");
     }
+#ifdef __ANDROID__
+    // Android keeps downloaded version files apart from the player's options and saves.
+    const fs::path shownGameDir = clientGameDir();
+#else
+    const fs::path shownGameDir = files_.versionDir(options_.gameVersion);
+#endif
     state_ = json{{"phase", "boot"},
-                  {"app", {{"version", FALCON_LAUNCHER_VERSION}, {"mock", mock}, {"gameVersion", options_.gameVersion}, {"clientBundled", !client_.empty() || static_cast<bool>(hooks_.startGame)}, {"gameDir", narrow(files_.versionDir(options_.gameVersion).wstring())}, {"platform", kPlatform}}},
+                  {"app", {{"version", FALCON_LAUNCHER_VERSION}, {"mock", mock}, {"gameVersion", options_.gameVersion}, {"clientBundled", !client_.empty() || static_cast<bool>(hooks_.startGame)}, {"gameDir", narrow(shownGameDir.wstring())}, {"platform", kPlatform}}},
                   {"setup", {{"steps", json::array()}, {"error", nullptr}}},
                   {"auth", {{"configured", auth_.configured() || mock}, {"status", "signedOut"}, {"message", ""}, {"error", nullptr}}},
                   {"account", nullptr},
                   {"game", {{"status", "unknown"}, {"phase", ""}, {"label", ""}, {"done", 0}, {"total", 0}, {"error", nullptr}, {"version", options_.gameVersion}, {"data", mock || usableGameData().has_value()}}},
-                  {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"fullscreen", false}, {"vsync", true}}},
-                  {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"blocked", json::array()}}},
+                  {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"darkTheme", !mock && loadConfig().value("darkTheme", false)}, {"fullscreen", false}, {"vsync", true}}},
+                  {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}}},
                   {"shaders", {{"dir", narrow(shaderpacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", enabledShader}}}};
 }
 
@@ -442,7 +448,7 @@ std::string App::handleMessage(const std::string& message) {
             s["game"]["data"] = usableGameData().has_value();
             s["game"]["error"] = nullptr;
         });
-        logLine("using a local offline player profile; Microsoft sign-in and online account features are disabled");
+        logLine("using a local offline player profile; no Microsoft token or ownership check (offline-mode servers only)");
         return ok(account);
     }
     if (method == "cancelSignIn" || method == "cancelLaunch") {
@@ -580,10 +586,18 @@ std::string App::handleMessage(const std::string& message) {
         if (which == "logs") folder /= "logs";
         else if (which == "mods") folder = modsDir();
         else if (which == "shaderpacks") folder = shaderpacksDir();
-        else if (which == "game") folder = files_.versionDir(options_.gameVersion);
+        else if (which == "game") {
+#ifdef __ANDROID__
+            folder = clientGameDir();
+#else
+            folder = files_.versionDir(options_.gameVersion);
+#endif
+        }
         std::error_code ec;
         fs::create_directories(folder, ec);
-        openFolder(folder);
+        if (ec) return fail("disk", "Cannot create " + narrow(folder.wstring()) + ": " + ec.message());
+        if (hooks_.openFolder) hooks_.openFolder(narrow(folder.wstring()));
+        else openFolder(folder);
         return ok();
     }
     if (method == "setSetting") {
@@ -599,7 +613,7 @@ std::string App::handleMessage(const std::string& message) {
             mutate([&](json& s) { s["settings"][key] = value; });
             return ok();
         }
-        if ((key == "keepOpen" || key == "autoUpdate") && params.contains("value") && params["value"].is_boolean()) {
+        if ((key == "keepOpen" || key == "autoUpdate" || key == "darkTheme") && params.contains("value") && params["value"].is_boolean()) {
             const bool value = params["value"].get<bool>();
             json config = loadConfig();
             config[key] = value;
@@ -667,19 +681,17 @@ void App::uiReady() {
     readGameOptions();
     logLine("the UI is ready after " + std::to_string(static_cast<int>(millisSinceStart())) + " ms");
     const json installed = loadInstalledMods();
-    const json blocked = scanBlockedMods();
     if (!booted_.exchange(true)) {
         mutate([&](json& s) {
             s["settings"]["keepOpen"] = loadConfig().value("keepOpen", true);
             s["settings"]["autoUpdate"] = autoUpdate();
+            s["settings"]["darkTheme"] = loadConfig().value("darkTheme", false);
             s["mods"]["installed"] = installed;
-            s["mods"]["blocked"] = blocked;
         });
         beginBoot();
     } else {
         mutate([&](json& s) {  // (the page was reloaded: it gets the state again)
             s["mods"]["installed"] = installed;
-            s["mods"]["blocked"] = blocked;
         });
     }
 }
@@ -1122,6 +1134,14 @@ void App::launchJob() {
     const std::optional<fs::path> exportedData = usableGameData();
     if (hooks_.startGame) {
         std::vector<std::string> arguments = {"--assets", narrow(files_.assetsDir(options_.gameVersion).wstring()), "--username", account.name, "--uuid", account.uuid};
+#ifdef __ANDROID__
+        // Keep options, saves and shader packs in the selected shared game folder, separately from
+        // versioned downloads, while retaining the launcher's existing mods folder.
+        arguments.push_back("--game-dir");
+        arguments.push_back(narrow(clientGameDir().wstring()));
+        arguments.push_back("--mods-dir");
+        arguments.push_back(narrow(modsDir().wstring()));
+#endif
         if (offline) arguments.push_back("--offline");
         if (exportedData && *exportedData != files_.versionDir(options_.gameVersion)) {
             arguments.push_back("--data");
@@ -1402,9 +1422,7 @@ json mockSearch(const std::string& text, const std::string& loader, int offset) 
             if (comma == std::string::npos) break;
             from = comma + 1;
         }
-        const falcon::OptimizationVerdict verdict = falcon::judgeOptimization("", mod.title, categories.get<std::vector<std::string>>(), {});
-        hits.push_back(json{{"projectId", mod.id}, {"slug", ""}, {"title", mod.title}, {"description", mod.description}, {"author", mod.author}, {"icon", mockModIcon(mod)}, {"downloads", mod.downloads}, {"categories", categories},
-                            {"blocked", verdict.blocked}, {"blockedReason", verdict.reason}});
+        hits.push_back(json{{"projectId", mod.id}, {"slug", ""}, {"title", mod.title}, {"description", mod.description}, {"author", mod.author}, {"icon", mockModIcon(mod)}, {"downloads", mod.downloads}, {"categories", categories}});
     }
     return json{{"hits", hits}, {"offset", offset}, {"limit", kModsPageSize}, {"total", total}, {"query", text}};
 }
@@ -1427,7 +1445,15 @@ fs::path App::shaderpacksDir() const { return clientGameDir() / "shaderpacks"; }
 
 fs::path App::shaderpacksIndexFile() const { return dataRoot() / "shaderpacks.json"; }
 
-fs::path App::clientGameDir() const { return falcon::minecraftDir().value_or(dataRoot()); }
+fs::path App::clientGameDir() const {
+#ifdef __ANDROID__
+    // Downloads stay in files/Falcon/game/<version>; options, saves and shader packs use the
+    // shared app-private game folder selected by LauncherActivity/GameActivity.
+    return falcon::minecraftDir().value_or(dataRoot() / "game");
+#else
+    return falcon::minecraftDir().value_or(dataRoot());
+#endif
+}
 
 // The mods this launcher installed, as it noted them (mods.json), those whose file is still in the mods folder.
 json App::loadInstalledMods() const {
@@ -1471,18 +1497,6 @@ json App::loadInstalledShaders() const {
                               {"icon", ""},
                               {"iris", pack->iris},
                               {"native", pack->native}};
-    }
-    return out;
-}
-
-json App::scanBlockedMods() const {
-    json out = json::array();
-    if (options_.mock || !options_.mockState.empty()) return out;
-    for (const falcon::ModInfo& mod : falcon::readModsFolder(modsDir())) {
-        std::vector<std::string> needs;
-        for (const std::string& dependency : mod.depends) needs.push_back(dependency.substr(0, dependency.find(' ')));
-        const falcon::OptimizationVerdict verdict = falcon::judgeOptimization(mod.id, mod.name, {}, needs);
-        if (verdict.blocked) out.push_back(json{{"file", narrow(mod.file.filename().wstring())}, {"name", mod.name}, {"reason", verdict.reason}});
     }
     return out;
 }
@@ -1556,23 +1570,21 @@ void App::searchModsTask(const json& id, int generation, std::string text, std::
     query.limit = kModsPageSize;
     {  // (the mods folder is the truth about what is installed: a file deleted by hand stops showing, and a restarted launcher knows)
         const json installed = loadInstalledMods();
-        const json blocked = scanBlockedMods();
-        mutate([&](json& s) {
-            s["mods"]["installed"] = installed;
-            s["mods"]["blocked"] = blocked;
-        });
+        mutate([&](json& s) { s["mods"]["installed"] = installed; });
     }
     const auto page = modrinth_.search(query);
     if (!page) return answerLater(id, false, errorJson(page.error));
     if (superseded()) return answerLater(id, true, json{{"superseded", true}});
-    std::vector<std::string> urls;
-    for (const ModHit& hit : page->hits) urls.push_back(hit.iconUrl);
-    const std::vector<std::string> icons = modrinth_.icons(urls);
+    std::vector<std::string> urls, fallbackUrls;
+    for (const ModHit& hit : page->hits) {
+        urls.push_back(hit.iconUrl);
+        fallbackUrls.push_back(hit.fallbackIconUrl);
+    }
+    const std::vector<std::string> icons = modrinth_.icons(urls, fallbackUrls);
     json hits = json::array();
     for (std::size_t i = 0; i < page->hits.size(); ++i) {
         const ModHit& hit = page->hits[i];
-        hits.push_back(json{{"projectId", hit.projectId}, {"slug", hit.slug}, {"title", hit.title}, {"description", hit.description}, {"author", hit.author}, {"icon", icons[i]}, {"downloads", hit.downloads}, {"categories", hit.categories},
-                            {"blocked", hit.blocked}, {"blockedReason", hit.blockedReason}});
+        hits.push_back(json{{"projectId", hit.projectId}, {"slug", hit.slug}, {"title", hit.title}, {"description", hit.description}, {"author", hit.author}, {"icon", icons[i]}, {"downloads", hit.downloads}, {"categories", hit.categories}});
     }
     answerLater(id, true, json{{"hits", hits}, {"offset", page->offset}, {"limit", page->limit}, {"total", page->total}, {"query", text}});
 }
@@ -1595,47 +1607,13 @@ void App::installModTask(const json& id, std::string projectId, std::string titl
             const Error closing{"cancelled", "The launcher is closing."};
             return finish(json::object(), &closing);
         }
-        for (const MockMod& mod : kMockMods) {  // (the demo refuses what the real one refuses)
-            if (projectId != mod.id) continue;
-            std::vector<std::string> categories;
-            for (std::size_t from = 0, comma = 0; comma != std::string::npos; from = comma + 1) {
-                comma = std::string(mod.categories).find(',', from);
-                categories.push_back(std::string(mod.categories).substr(from, comma == std::string::npos ? std::string::npos : comma - from));
-            }
-            const falcon::OptimizationVerdict verdict = falcon::judgeOptimization("", mod.title, categories, {});
-            if (verdict.blocked) {
-                const Error blockedError{"optimization_mod", verdict.reason};
-                return finish(json::object(), &blockedError);
-            }
-        }
         const json entry = {{"title", title}, {"version", "1.0.0"}, {"file", "sample-" + projectId + "-1.0.0.jar"}, {"loader", loader.empty() ? "fabric" : loader}};
         return finish(entry, nullptr);
-    }
-    // Optimization mods are not installed (not compatible with Falcon, and never will be): asked again here, whatever the page showed.
-    const auto project = modrinth_.vetProject(projectId);
-    if (!project) {
-        const Error error = project.error;
-        return finish(json::object(), &error);
-    }
-    if (project->blocked) {
-        logLine("the mod " + projectId + " was refused: " + project->reason);
-        const Error refused{"optimization_mod", project->reason};
-        return finish(json::object(), &refused);
     }
     const auto file = modrinth_.chooseFile(projectId, options_.gameVersion, loader);
     if (!file) {
         const Error error = file.error;
         return finish(json::object(), &error);
-    }
-    const auto needs = modrinth_.vetDependencies(*file, title);
-    if (!needs) {
-        const Error error = needs.error;
-        return finish(json::object(), &error);
-    }
-    if (needs->blocked) {
-        logLine("the mod " + projectId + " was refused: " + needs->reason);
-        const Error refused{"optimization_mod", needs->reason};
-        return finish(json::object(), &refused);
     }
     mutate([&](json& s) { s["mods"]["busy"][projectId] = "Downloading " + file->filename + "…"; });
     const auto done = modrinth_.install(*file, title.empty() ? projectId : title, modsDir(), modsCancel_);
@@ -1675,9 +1653,12 @@ void App::searchShadersTask(const json& id, std::string text) {
     }
     const auto page = modrinth_.searchShaders(query);
     if (!page) return answerLater(id, false, errorJson(page.error));
-    std::vector<std::string> urls;
-    for (const ShaderListing& hit : page->hits) urls.push_back(hit.iconUrl);
-    const std::vector<std::string> icons = modrinth_.icons(urls);
+    std::vector<std::string> urls, fallbackUrls;
+    for (const ShaderListing& hit : page->hits) {
+        urls.push_back(hit.iconUrl);
+        fallbackUrls.push_back(hit.fallbackIconUrl);
+    }
+    const std::vector<std::string> icons = modrinth_.icons(urls, fallbackUrls);
     json hits = json::array();
     for (std::size_t i = 0; i < page->hits.size(); ++i) {
         const ShaderListing& hit = page->hits[i];
@@ -1717,12 +1698,6 @@ void App::installShaderTask(const json& id, std::string projectId, std::string t
                             {"iris", true},         {"native", false}};
         return finish(entry, nullptr);
     }
-    const auto project = modrinth_.vetProject(projectId);
-    if (!project) {
-        const Error error = project.error;
-        return finish(json::object(), &error);
-    }
-    // Shader packs are not blocked like optimization mods
     // Shader packs are .zip files. They seldom care about the game version and are often not listed under the newest one: then the newest pack of any version.
     auto file = modrinth_.chooseFile(projectId, options_.gameVersion, "", ".zip");
     if (!file && file.error.code == "no_file") file = modrinth_.chooseFile(projectId, "", "", ".zip");

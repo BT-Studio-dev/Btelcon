@@ -208,7 +208,13 @@ public:
         mapBackground_.reset();
         mapBackgroundTried_ = false;
     }
-    void setSkin(const Image& skin) { skin_ = Texture2D(skin, FilterMode::Nearest); }
+    // The account's skin also determines the arm model: Alex uses three-pixel arms, Steve four.
+    void setSkin(const Image& skin, bool slim) {
+        skin_ = Texture2D(skin, FilterMode::Nearest);
+        slim_ = slim;
+    }
+    void setSkin(const Image& skin) { setSkin(skin, slim_); }
+    [[nodiscard]] bool slim() const { return slim_; }
 private:
     ShaderProgram armShader_;
     gl::GLint uProj_ = -1, uLight_ = -1, uSkin_ = -1;

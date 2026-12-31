@@ -87,7 +87,7 @@ private:
     void destroyAll();
     void destroyPass(Pass& pass);
     bool compilePass(Pass& pass, const std::string& vertSource, const std::string& fragSource, std::string& error);
-    void ensureTargets(int width, int height);
+    bool ensureTargets(int width, int height);
     RenderTarget& getOrCreateTarget(const std::string& name, int width, int height);
     void drawFullscreenQuad();
 

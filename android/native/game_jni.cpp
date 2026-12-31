@@ -85,8 +85,8 @@ JNIEXPORT void JNICALL Java_xyz_literaluu_falcon_GameActivity_nativeTouch(JNIEnv
     falcon::android::pushTouch(static_cast<falcon::android::Touch>(phase), finger, x, y);
 }
 
-JNIEXPORT void JNICALL Java_xyz_literaluu_falcon_GameActivity_nativeKey(JNIEnv*, jobject, jint key, jboolean down, jint mods) {
-    falcon::android::pushKey(key, down == JNI_TRUE, mods);
+JNIEXPORT void JNICALL Java_xyz_literaluu_falcon_GameActivity_nativeKey(JNIEnv*, jobject, jint key, jint action, jint mods) {
+    falcon::android::pushKey(key, action, mods);
 }
 
 JNIEXPORT void JNICALL Java_xyz_literaluu_falcon_GameActivity_nativeChar(JNIEnv*, jobject, jint codePoint) {

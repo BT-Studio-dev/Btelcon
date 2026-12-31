@@ -17,7 +17,7 @@ function ModCard({ hit, state, onInstall, failure }: { hit: ModHit; state: Launc
   const installed = state.mods.installed[hit.projectId];
   const busy = state.mods.busy[hit.projectId];
   return (
-    <li className={hit.blocked ? 'mod blocked' : 'mod'}>
+    <li className="mod">
       {hit.icon ? (
         <img className="mod-icon" src={hit.icon} alt="" width={64} height={64} draggable={false} />
       ) : (
@@ -41,15 +41,10 @@ function ModCard({ hit, state, onInstall, failure }: { hit: ModHit; state: Launc
             </span>
           ))}
         </div>
-        {hit.blocked && <div className="mod-error">{hit.blockedReason || 'Optimization mods are not compatible with Falcon and never will be.'}</div>}
         {failure && <div className="mod-error">{failure}</div>}
       </div>
       <div className="mod-action">
-        {hit.blocked ? (
-          <button className="btn small" disabled title={hit.blockedReason}>
-            <ShieldAlert size={14} /> Not compatible
-          </button>
-        ) : busy ? (
+        {busy ? (
           <button className="btn small" disabled title={busy}>
             <Spinner size={14} /> Installing
           </button>
@@ -68,43 +63,20 @@ function ModCard({ hit, state, onInstall, failure }: { hit: ModHit; state: Launc
   );
 }
 
-/** Said at the top of the page, always: optimization mods are not compatible with Falcon, and the launcher does not install them. */
-function OptimizationNotice({ state }: { state: LauncherState }) {
+/** Modrinth downloads are allowed; runtime support is a separate JVM decision, not an installation block. */
+function JavaModNotice() {
   return (
-    <>
-      <div className="admonition warn" role="note">
-        <span className="admonition-icon">
-          <ShieldAlert size={20} />
-        </span>
-        <div className="admonition-body">
-          <div className="admonition-title">Optimization mods are not compatible with Falcon, and never will be</div>
-          <p>
-            Mods like <strong>Sodium</strong>, <strong>Lithium</strong>, <strong>Iris</strong> and <strong>FerriteCore</strong> replace parts of the game that Falcon has written itself: the renderer, the lighting and the
-            chunk loading. They cannot work with it, so Falcon does not support them and the launcher does not install them. Mods that need one are left out too.
-          </p>
-        </div>
+    <div className="admonition warn" role="note">
+      <span className="admonition-icon">
+        <ShieldAlert size={20} />
+      </span>
+      <div className="admonition-body">
+        <div className="admonition-title">Java JAR downloads are allowed</div>
+        <p>
+          Modrinth results, including <strong>Sodium</strong>, <strong>Lithium</strong>, <strong>Iris</strong> and <strong>FerriteCore</strong>, can be downloaded and saved. Falcon’s JVM runs supported Fabric and Quilt start-up code; optimization mods that replace its renderer or chunk code are listed but not started.
+        </p>
       </div>
-      {state.mods.blocked.length > 0 && (
-        <div className="admonition warn" role="alert">
-          <span className="admonition-icon">
-            <ShieldAlert size={20} />
-          </span>
-          <div className="admonition-body">
-            <div className="admonition-title">
-              {state.mods.blocked.length === 1 ? 'An optimization mod is in your mods folder' : `${state.mods.blocked.length} optimization mods are in your mods folder`}
-            </div>
-            <ul className="mods-blocked">
-              {state.mods.blocked.map((mod) => (
-                <li key={mod.file} title={mod.reason}>
-                  <strong>{mod.name}</strong> <span className="path">{mod.file}</span>
-                </li>
-              ))}
-            </ul>
-            <p>Falcon will not use {state.mods.blocked.length === 1 ? 'it' : 'them'}. You can delete {state.mods.blocked.length === 1 ? 'the file' : 'the files'} from the mods folder.</p>
-          </div>
-        </div>
-      )}
-    </>
+    </div>
   );
 }
 
@@ -168,7 +140,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
       </header>
 
       <div className="stack">
-        <OptimizationNotice state={state} />
+        <JavaModNotice />
 
         <section className="card toolbar">
           <label className="search">
@@ -185,7 +157,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
         </section>
 
         <p className="muted page-note">
-          Mods come from <strong>Modrinth</strong> and are saved as .jar files in <span className="path">{state.mods.dir}</span>. Falcon is not built on Java, so it does not run .jar mods itself yet; installing one only puts the file there.
+          Mods come from <strong>Modrinth</strong> and are saved as .jar files in <span className="path">{state.mods.dir}</span>. The game’s JVM supports Fabric and Quilt start-up code within its documented limits; Mixins are read, never applied.
         </p>
 
         {error && <ErrorCard error={error} onRetry={() => search(text.trim(), loader, 0)} />}

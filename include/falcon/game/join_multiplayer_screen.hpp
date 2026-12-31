@@ -35,9 +35,9 @@ struct MultiplayerLayout {
 // the day, player count, favicon and ping bars as its status ping comes in, with Join Server, Direct Connection,
 // Add Server, Edit, Delete, Refresh and Back.
 //
-// What it does not do: join a server (there is no game to play on one yet; Join Server only logs that), find
-// LAN worlds (no "Scanning for games on your local network" row), or follow the game's blocked-server list.
-// Each listed server is contacted with one status ping when its row is first drawn.
+// Joining is handed to services_.joinServer; an offline profile can join only servers with online-mode=false.
+// What it does not do: find LAN worlds (no "Scanning for games on your local network" row), or follow the game's
+// blocked-server list. Each listed server is contacted with one status ping when its row is first drawn.
 class JoinMultiplayerScreen : public Screen {
 public:
     JoinMultiplayerScreen(ScreenNavigator& navigator, ScreenServices& services);

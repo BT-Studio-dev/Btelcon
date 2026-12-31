@@ -137,10 +137,10 @@ void pushTouch(Touch phase, int finger, double x, double y) {
     s.events.push_back({Event::Kind::Touch, static_cast<int>(phase), finger, 0, x, y});
 }
 
-void pushKey(int glfwKey, bool down, int glfwMods) {
+void pushKey(int glfwKey, int action, int glfwMods) {
     State& s = state();
     const std::lock_guard<std::mutex> lock(s.mutex);
-    s.events.push_back({Event::Kind::Key, glfwKey, down ? GLFW_PRESS : GLFW_RELEASE, glfwMods});
+    s.events.push_back({Event::Kind::Key, glfwKey, action, glfwMods});
 }
 
 void pushChar(unsigned int codePoint) {
@@ -303,7 +303,7 @@ void glfwPollEvents() {
             }
             if (s.touch) s.touch(event.a, event.b, event.x, event.y);
         } else if (event.kind == Event::Kind::Key) {
-            if (event.a >= 0 && event.a <= GLFW_KEY_LAST) s.keys[static_cast<std::size_t>(event.a)] = event.b == GLFW_PRESS;
+            if (event.a >= 0 && event.a <= GLFW_KEY_LAST) s.keys[static_cast<std::size_t>(event.a)] = event.b != GLFW_RELEASE;
             if (window->key != nullptr) window->key(window, event.a, 0, event.b, event.mods);
         } else if (window->character != nullptr) {
             window->character(window, static_cast<unsigned int>(event.a));

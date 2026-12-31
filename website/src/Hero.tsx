@@ -20,19 +20,19 @@ export function Hero() {
             source.
           </p>
           <div className="hero-actions">
-            <Btn href={downloadUrl(win.file)} download>
+            <Btn href={downloadUrl(win.file, win.url)} download={win.url ? undefined : true}>
               <Download />
               Download for Windows
             </Btn>
             <Btn href="#download" variant="ghost">
-              Linux
+              All downloads
             </Btn>
           </div>
         </div>
         <p className="hero-meta mono">
-          <span>{win.size}</span>
+          <span>{win.size ?? win.format}</span>
           <span aria-hidden="true">/</span>
-          <span>Windows 10 &amp; 11, Linux</span>
+          <span>Windows, Linux, macOS &amp; Android</span>
           <span aria-hidden="true">/</span>
           <a href={REPO} target="_blank" rel="noreferrer" className="meta-link">
             <GitHub />

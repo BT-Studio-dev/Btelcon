@@ -38,6 +38,7 @@ struct AppHooks {
     std::function<void()> minimize;
     std::function<void()> maximize;                      // the UI asked to minimize
     std::function<void()> startDrag;                     // titlebar drag started
+    std::function<void(const std::string& path)> openFolder;  // show a folder (Android supplies its in-app file browser)
     // Microsoft's sign-in page in a window of the launcher: opens startUrl, and calls done(address, "") with the first address that begins with
     // redirectPrefix (the window is closed), or done("", "cancelled") when the player closes the window, or done("", reason) when it cannot be
     // shown. done runs on the window's thread.
@@ -104,12 +105,11 @@ private:
     [[nodiscard]] nlohmann::json mockShaderSearch(const std::string& text) const;
     [[nodiscard]] nlohmann::json loadInstalledMods() const;
     [[nodiscard]] nlohmann::json loadInstalledShaders() const;
-    // The files in the mods folder that are optimization mods (put there by hand, or by an older launcher): [{file, name, reason}]. Falcon does not support them; the page says so.
-    [[nodiscard]] nlohmann::json scanBlockedMods() const;
     [[nodiscard]] std::filesystem::path modsDir() const;
     [[nodiscard]] std::filesystem::path modsIndexFile() const;
     // The folder the client plays from (options and shader packs live there): the same one the client picks when
-    // the launcher starts it, ~/.minecraft, or Falcon's own data folder when there is no home.
+    // the launcher starts it, ~/.minecraft, or Falcon's own data folder when there is no home. Android uses the
+    // app-private FALCON_GAME_DIR selected by its activities, separate from versioned downloaded files.
     [[nodiscard]] std::filesystem::path clientGameDir() const;
     [[nodiscard]] std::filesystem::path shaderpacksDir() const;
     [[nodiscard]] std::filesystem::path shaderpacksIndexFile() const;

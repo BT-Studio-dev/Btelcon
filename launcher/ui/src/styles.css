@@ -51,6 +51,55 @@
   font-size: 14px;
 }
 
+/* The same palette is mirrored by launcher/src/ui/theme.hpp for the native renderer. */
+:root[data-theme='dark'] {
+  --bg: #121014;
+  --rail: #1d1920;
+  --panel: #242029;
+  --panel-2: #2d2733;
+  --panel-3: #3a3140;
+  --inset: #1b1720;
+  --line: rgba(255, 190, 200, 0.14);
+  --line-2: rgba(255, 190, 200, 0.24);
+  --line-3: rgba(255, 190, 200, 0.38);
+  --text: #f4ecef;
+  --text-2: #d4c3ca;
+  --muted: #aa929c;
+  --crimson: #a62635;
+  --crimson-deep: #7f1823;
+  --brand: #e04452;
+  --brand-btn: #d92b39;
+  --brand-btn-hover: #ed5963;
+  --brand-soft: rgba(224, 68, 82, 0.18);
+  --brand-ink: #ffffff;
+  --green: #55c78d;
+  --amber: #f0b35b;
+  --red: #ff7a84;
+  --soft-red-bg: #3b2028;
+  --error-bg: #3a2027;
+  --error-border: #7e3d49;
+  --warning-bg: #3a3020;
+  --warning-border: #8a6a35;
+  --success-bg: #1e352b;
+  --success-border: #3f7257;
+  --success-text: #70d6a0;
+  --chip-bg: #382832;
+  --chip-text: #e7b7c1;
+  --blocked-bg: #2b2229;
+  --iris-bg: #202b3d;
+  --iris-border: #4d6d96;
+  --iris-text: #9dc5f2;
+  --logo-tile: #2d2733;
+  --logo-border: rgba(255, 190, 200, 0.18);
+  --shadow: rgba(0, 0, 0, 0.35);
+  --app-outline: rgba(255, 255, 255, 0.08);
+  --scrollbar: #5b4752;
+  --scrollbar-hover: #80606d;
+  --control-off: #5b4752;
+  --switch-knob: #ffffff;
+  color-scheme: dark;
+}
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text-2); overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; }
@@ -243,11 +292,6 @@ p { line-height: 1.55; }
 .mod-meta > span { display: inline-flex; align-items: center; gap: 5px; }
 .chip { padding: 2px 9px; border-radius: 999px; background: var(--chip-bg); border: 1px solid var(--line); color: var(--chip-text); font-size: 11.5px; font-weight: 600; text-transform: capitalize; }
 .mod-error { margin-top: 7px; color: var(--red); font-size: 12.5px; line-height: 1.45; }
-.mod.blocked { border-color: var(--error-border); background: var(--blocked-bg); }
-.mod.blocked .mod-icon { filter: grayscale(1); opacity: 0.5; }
-.mod.blocked .mod-title { color: var(--text-2); }
-.mods-blocked { margin: 6px 0 10px; padding: 0; list-style: none; font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; }
-.mods-blocked .path { font-size: 11.5px !important; }
 .mod-action, .shader-action { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 112px; }
 .mod-version { color: var(--muted); font-size: 11.5px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-status { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 26px; border: 1px dashed var(--line-2); border-radius: 12px; color: var(--muted); font-size: 13px; text-align: center; }

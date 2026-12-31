@@ -16,7 +16,7 @@ export function Screens() {
       id="screens"
       index="03"
       title="Screenshots from Falcon."
-      lead="Taken from the client itself, with the menus and the world read from the game’s files on the player’s PC. Nothing retouched, no other game."
+      lead="Taken from the client itself, with the menus and the world read from the game’s files on the player’s device. Nothing retouched, no other game."
     >
       <div className="shots">
         {shot(world, 1280, 720, false)}

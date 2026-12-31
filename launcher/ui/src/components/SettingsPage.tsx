@@ -50,6 +50,9 @@ export function SettingsPage({ state }: { state: LauncherState }) {
             <Switch label="Keep the launcher open while Falcon runs" checked={state.settings.keepOpen} onChange={(value) => void call('setSetting', { key: 'keepOpen', value })} />
           </Row>
         )}
+        <Row title="Dark theme" description="Use dark surfaces in the launcher and on Android.">
+          <Switch label="Dark theme" checked={state.settings.darkTheme ?? false} onChange={(value) => void call('setSetting', { key: 'darkTheme', value })} />
+        </Row>
       </section>
 
       <section className="card">
@@ -74,7 +77,7 @@ export function SettingsPage({ state }: { state: LauncherState }) {
               <Avatar name={account.name} avatar={account.avatar} size={40} />
               <div>
                 <div className="setting-title">{account.name}</div>
-                <div className="setting-desc">{account.offline ? 'Local offline profile · single-player only' : 'Signed in with Microsoft'}</div>
+                <div className="setting-desc">{account.offline ? 'Local offline profile · offline-mode servers' : 'Signed in with Microsoft'}</div>
               </div>
             </div>
             <div className="setting-control">

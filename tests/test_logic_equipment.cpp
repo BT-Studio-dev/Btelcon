@@ -125,7 +125,16 @@ void testMobEquipment() {
     const auto sword = itemRegistry().find("iron_sword");
     const auto pickaxe = itemRegistry().find("diamond_pickaxe");
     const auto stone = itemRegistry().find("stone");
-    LCHECK(helmet && chestplate && diamondChest && sword && pickaxe && stone);
+    const auto elytra = itemRegistry().find("elytra");
+    LCHECK(helmet && chestplate && diamondChest && sword && pickaxe && stone && elytra);
+    LCHECK(itemRegistry().find("Ely") == elytra);
+    LCHECK(itemRegistry().find("ely") == elytra);
+    LCHECK(itemRegistry().find("minecraft:Ely") == elytra);
+    if (elytra) {
+        const ItemType& wings = itemRegistry().item(*elytra);
+        LCHECK(wings.equipSlot == EquipSlot::Chest && wings.armorSlot == EquipSlot::Chest);
+        LCHECK(wings.maxStack == 1 && wings.maxDamage == 432 && wings.repairItems == "minecraft:phantom_membrane");
+    }
     if (!helmet || !chestplate || !diamondChest || !sword || !stone) return;
     std::array<ItemStack, kMobSlotCount> worn{};
     LCHECK(mobSlotFor(ItemStack(*helmet, 1)) == kMobHead);

@@ -366,10 +366,12 @@ Result<bool> GameFiles::install(const std::string& version, const ProgressFn& pr
             const AssetObject& o = (*objects)[i];
             const fs::path out = dir / "assets" / fs::path(widen(o.key));
             std::error_code localEc;
-            if (fs::exists(out, localEc) && fs::file_size(out, localEc) == o.size) {  // already here (an earlier, interrupted install)
+            if (fs::exists(out, localEc) && fs::file_size(out, localEc) == o.size && sha1FileHex(out) == o.hash) {  // already here and intact (an earlier, interrupted install)
                 doneBytes += o.size;
                 continue;
             }
+            // A same-size file can still be corrupt. Do not trust its size: fetch it again and check the published hash.
+            if (fs::exists(out, localEc)) fs::remove(out, localEc);
             bool ok = false;
             std::string why;
             for (int attempt = 0; attempt < kAttempts && !ok && !cancelled(); ++attempt) {

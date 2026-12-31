@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
             unsetenv("FALCON_MC_TOKEN");
 #endif
         }
-        // An offline profile is a local single-player identity, never a Microsoft credential.
+        // An offline profile is a local identity, never a Microsoft credential; offline-mode servers remain available.
         if (options.offline) options.accessToken.clear();
 #ifdef FALCON_REQUIRE_OWNERSHIP
         // The client that is bundled in the launcher plays only for an account that owns Minecraft: Java Edition. The launcher hands it the account's Minecraft

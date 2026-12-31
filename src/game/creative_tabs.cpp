@@ -329,9 +329,10 @@ std::shared_ptr<const CreativeTabs> CreativeTabs::makeMinimal(const ItemRegistry
     search.title = "Search Items";
     search.translationKey = "itemGroup.search";
     search.icon = stack("stone");
-    for (const char* n : {"stone", "dirt", "cobblestone", "oak_planks", "oak_log", "bricks", "stone_bricks", "sandstone", "stick", "apple", "diamond_pickaxe"}) {
+    for (const char* n : {"stone", "dirt", "cobblestone", "oak_planks", "oak_log", "bricks", "stone_bricks", "sandstone", "stick", "apple", "diamond_pickaxe", "elytra"}) {
         CreativeEntry e{stack(n), {}, {}};
         e.searchText = lower(e.stack.type().name) + "\nminecraft:" + e.stack.type().name;
+        if (e.stack.type().name == "elytra") e.searchText += "\nely";
         search.entries.push_back(std::move(e));
     }
     CreativeTab inventory;

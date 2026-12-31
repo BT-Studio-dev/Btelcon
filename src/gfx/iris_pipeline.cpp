@@ -392,7 +392,7 @@ bool IrisPipeline::buildPass(const IrisProgram& program, Pass& pass, std::string
     const auto compile = [&](gl::GLenum type, const std::string& source) -> gl::GLuint {
         const gl::GLuint shader = gl::CreateShader(type);
         const char* text = source.c_str();
-        gl::ShaderSource(shader, 1, &text, nullptr);
+        gl::shaderSource(shader, 1, &text, nullptr);
         gl::CompileShader(shader);
         gl::GLint ok = 0;
         gl::GetShaderiv(shader, gl::COMPILE_STATUS, &ok);
@@ -499,6 +499,14 @@ bool IrisPipeline::buildPass(const IrisProgram& program, Pass& pass, std::string
 bool IrisPipeline::load(const std::vector<IrisProgram>& programs, const std::string& packName, std::string& error) {
     clear();
     error_.clear();
+    if (gl::glesMode()) {
+        // The Iris pipeline's GBuffer formats and desktop-only passes are not
+        // portable to ES 3.2. Refuse it before creating incomplete targets;
+        // Falcon native packs can still use ShaderPipeline's ES target.
+        error = "Iris/OptiFine packs need desktop OpenGL; use a Falcon native pack on Android";
+        error_ = error;
+        return false;
+    }
     packName_ = packName;
     profiling_ = std::getenv("FALCON_IRIS_PROFILE") != nullptr;
     const char* stats = std::getenv("FALCON_IRIS_STATS");
@@ -1747,7 +1755,7 @@ void IrisPipeline::presentColortex0(int width, int height) {
     if (copyPass_.program == 0) {
         const auto compile = [](gl::GLenum type, const char* source) {
             const gl::GLuint shader = gl::CreateShader(type);
-            gl::ShaderSource(shader, 1, &source, nullptr);
+            gl::shaderSource(shader, 1, &source, nullptr);
             gl::CompileShader(shader);
             return shader;
         };

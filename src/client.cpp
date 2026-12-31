@@ -367,6 +367,7 @@ int Client::run() {
     });
     const std::filesystem::path optionsPath = gameDir / "falcon_options.txt";
     const bool persistOptions = (!options_.capturePath && !options_.recordPath) || options_.gameDir.has_value();
+    bool forceOptionsSave = false;
     OptionsFile optionsFile = OptionsFile::load(optionsPath);
     GameOptions gameOptions;
     gameOptions.load(optionsFile);
@@ -377,9 +378,28 @@ int Client::run() {
         falcon::log::line("first start on a modest PC: using the Fast graphics preset (change it in Video Settings)\n");
     }
 #ifdef __ANDROID__
-    if (persistOptions && !optionsFile.contains("renderDistance")) {
-        VideoSettingsScreen::applyPreset(gameOptions, GraphicsPreset::Fast);
-        gameOptions.renderDistance = 6;
+    if (persistOptions && !optionsFile.contains("androidPerformanceV2")) {
+        // The old Android defaults combined 120 FPS with VSync and Fancy LODs. Migrate those legacy defaults once;
+        // after this, the player's own Video Settings choices are left alone. Automated benchmark runs do not persist
+        // options and deliberately keep the settings supplied to them.
+        const bool legacyFancy = gameOptions.graphicsPreset == GraphicsPreset::Fancy && gameOptions.renderDistance == 12 &&
+                                 gameOptions.simulationDistance == 12 && gameOptions.ambientOcclusion &&
+                                 gameOptions.cloudStatus == CloudStatus::Fancy && gameOptions.particles == ParticleStatus::All &&
+                                 gameOptions.mipmapLevels == 4 && gameOptions.entityShadows && gameOptions.lodsEnabled &&
+                                 gameOptions.lodChunkRadius == 128;
+        if (!optionsFile.contains("renderDistance") || legacyFancy) {
+            VideoSettingsScreen::applyPreset(gameOptions, GraphicsPreset::Fast);
+            gameOptions.renderDistance = 6;
+        }
+        if (gameOptions.framerateLimit == 120 || (gameOptions.framerateLimit == 60 && gameOptions.enableVsync)) {
+            // Sleeping to 60 FPS while eglSwapBuffers also waits for a 90/100/120 Hz display can miss every other
+            // refresh and fall to 45/50/60. One pacing mechanism is enough on a phone.
+            gameOptions.framerateLimit = 60;
+            gameOptions.enableVsync = false;
+        }
+        optionsFile.set("androidPerformanceV2", true);
+        forceOptionsSave = true;
+        falcon::log::line("Android performance defaults applied: stable 60 FPS, one pacing mechanism, Fast graphics when the old Fancy defaults were in use\n");
     }
 #endif
     if (options_.language) gameOptions.language = *options_.language;
@@ -388,13 +408,18 @@ int Client::run() {
         if (!persistOptions) return;
         gameOptions.save(optionsFile);
         const std::string text = optionsFile.toString();
-        if (text == savedOptionsText) return;  // nothing changed since the last save
+        const bool force = forceOptionsSave;
+        if (!force && text == savedOptionsText) return;  // nothing changed since the last save
         if (optionsFile.save(optionsPath)) {
             savedOptionsText = text;
+            forceOptionsSave = false;
         } else {
             falcon::log::line("could not save %s\n", optionsPath.string().c_str());
         }
     };
+#ifdef __ANDROID__
+    if (forceOptionsSave) saveOptions();  // commit the migration marker together with its settings
+#endif
 
     // Resource packs change what the loaded resources hold while the game runs (see
     // ResourceReloader), so none of them is const; everything else only ever reads them through
@@ -476,6 +501,7 @@ int Client::run() {
     // hidden too and is shown with its first finished frame, so nothing blank is ever on screen.
     const bool background = options_.background || options_.capturePath.has_value() || options_.recordPath.has_value();
     Window window(options_.width, options_.height, "Falcon", background, /*startHidden=*/true, options_.borderless, options_.graphicsApi.value_or(gameOptions.graphicsApi));
+    if (!background) window.setVsync(gameOptions.enableVsync);  // do not let the constructor's default interval cause a first-frame hitch
     memStage("window + GL context");
     window.setIconFromExecutable();  // the Falcon icon linked into the exe
     memStage("window icon");
@@ -886,11 +912,7 @@ int Client::run() {
     double ignoreInputUntilMillis = 0.0;
     services.startWorld = [&worldToStart](const std::string& folder) { worldToStart = folder; };
     services.quitWorld = [&quitWorldRequested] { quitWorldRequested = true; };
-    services.joinServer = [&serverToJoin, offline = options_.offline](const std::string& address) {
-        if (offline) {
-            falcon::log::line("multiplayer is disabled for an offline profile: %s\n", address.c_str());
-            return;
-        }
+    services.joinServer = [&serverToJoin](const std::string& address) {
         serverToJoin = address;
     };
     std::optional<std::pair<std::string, std::string>> disconnected;  // a server session that ended: the title (a language key) and the reason, shown once the world is gone
@@ -990,11 +1012,12 @@ int Client::run() {
     }
     const auto onFinger = [&](int phase, int finger, double x, double y) {  // x, y in GUI units; phase 0 down, 1 moved, 2 up
         const bool steering = session != nullptr && dynamic_cast<InGameScreen*>(screens.back().get()) != nullptr;
-        if (phase == 2) {
+        if (phase == 2 || phase == 3) {  // 2: finger up; 3: cancelled gesture
             touch->up(finger);
             if (finger == menuFinger) {
                 menuFinger = -1;
-                menuTouch->up(x, y);
+                if (phase == 2) menuTouch->up(x, y);
+                else menuTouch->cancel();  // cancelling a drag must not click what was underneath it
             }
             return;
         }
@@ -1005,6 +1028,10 @@ int Client::run() {
         }
         if (nowMillis < ignoreInputUntilMillis) return;
         if (steering) {
+            if (touch->onVisibilityButton(x, y, guiWidth)) {
+                touch->toggleVisible();
+                return;
+            }
             touch->down(finger, x, y, guiWidth, guiHeight);
             return;
         }
@@ -1118,7 +1145,7 @@ int Client::run() {
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
     auto last = start;
-    bool lastVsync = true;
+    bool lastVsync = gameOptions.enableVsync;
     int lastGuiScaleOption = gameOptions.guiScale;
     int lastFbW = -1;
     int lastFbH = -1;
@@ -1215,6 +1242,8 @@ int Client::run() {
             }
             continue;
         }
+        // A touch release from the previous frame goes out before new events: the preceding frame's gameplay tick saw the key/button down.
+        if (touch != nullptr) touch->releaseTaps();
         window.pollEvents();
 
         // Coming back from another window: the time the game spent in the background is not time the world lived through. The clock starts afresh, so the
@@ -1358,12 +1387,6 @@ int Client::run() {
             falcon::log::line("left the world (%s)\n", disconnected ? "the server ended" : "save and quit");
         }
         // Joining a server (--connect, or Join Server in the list): a session that plays on a server.
-        if (serverToJoin && session == nullptr && options_.offline) {
-            serverToJoin.reset();
-            screens.push_back(std::make_unique<DisconnectedScreen>(navigator, services, "connect.failed",
-                "Multiplayer is disabled for an offline profile. Start again from the launcher with a Microsoft account to join a server."));
-            screens.back()->resize(guiWidth, guiHeight);
-        }
         if (serverToJoin && session == nullptr) {
             std::string address = *serverToJoin;
             serverToJoin.reset();

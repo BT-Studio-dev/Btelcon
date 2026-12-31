@@ -280,13 +280,21 @@ void test_optimization_mods() {
     for (const char* name : {"sodium", "Sodium", "lithium", "ferrite-core", "ferritecore", "Ferrite_Core", "iris", "immediatelyfast", "entityculling", "c2me-fabric", "dynamic_fps", "optifine", "embeddium"}) CHECK(falcon::isKnownOptimizationMod(name));
     for (const char* name : {"fabric-api", "modmenu", "journeymap", "appleskin", "", "sodiumlike-but-not"}) CHECK(!falcon::isKnownOptimizationMod(name));
 
-    // The verdict: known, by Modrinth's category (a mod not on the list), by what it needs, or none.
+    // Allow every result in the presentation, while retaining the JVM's runtime safety decision.
     const auto known = falcon::judgeOptimization("sodium", "Sodium", {}, {});
-    CHECK(known.blocked && known.reason.find("Sodium") != std::string::npos && known.reason.find("never will be") != std::string::npos);
+    CHECK(!known.blocked && known.runtimeBlocked && known.reason.find("Sodium") != std::string::npos);
     const auto filed = falcon::judgeOptimization("brand-new-speedup", "Brand New Speedup", {"utility", "Optimization"}, {});
-    CHECK(filed.blocked && filed.reason.find("Optimization on Modrinth") != std::string::npos);
+    CHECK(!filed.blocked && filed.runtimeBlocked && filed.reason.find("Optimization on Modrinth") != std::string::npos);
     const auto needs = falcon::judgeOptimization("shiny-shaders", "Shiny Shaders", {"decoration"}, {"fabric-api", "sodium"});
-    CHECK(needs.blocked && needs.reason.find("needs sodium") != std::string::npos);
+    CHECK(!needs.blocked && needs.runtimeBlocked && needs.reason.find("needs sodium") != std::string::npos);
     CHECK(!falcon::judgeOptimization("modmenu", "Mod Menu", {"utility"}, {"fabric-api"}).blocked);
+    CHECK(!falcon::judgeOptimization("modmenu", "Mod Menu", {"utility"}, {"fabric-api"}).runtimeBlocked);
     CHECK(!falcon::judgeOptimization("modmenu", "Mod Menu", {}, {}).reason.size());
+
+    // The list presents the runtime limitation without turning it back into a download/presentation block.
+    falcon::ModsScreen::Listed listed;
+    listed.verdict = known;
+    listed.info.environment = "client";
+    const auto badges = falcon::ModsScreen::badgesOf(listed);
+    CHECK(badges.size() == 2 && badges[0].text == "Not started" && badges[1].text == "Client");
 }

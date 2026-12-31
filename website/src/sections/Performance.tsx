@@ -52,7 +52,7 @@ export function Performance() {
           <dd>GPU time of the world pass at render distance 32, against Falcon’s own earlier renderer. CPU time −36%, the same pictures.</dd>
         </div>
         <div>
-          <dt className="mono">{downloads[0].size}</dt>
+          <dt className="mono">{downloads[0].size ?? downloads[0].format}</dt>
           <dd>The Windows launcher, with the client inside it.</dd>
         </div>
         <div>

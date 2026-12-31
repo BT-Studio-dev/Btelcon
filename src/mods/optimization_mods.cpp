@@ -39,21 +39,21 @@ OptimizationVerdict judgeOptimization(std::string_view idOrSlug, std::string_vie
     const std::string label = title.empty() ? std::string(idOrSlug) : std::string(title);
     OptimizationVerdict verdict;
     if (isKnownOptimizationMod(idOrSlug)) {
-        verdict.blocked = true;
-        verdict.reason = label + " is an optimization mod (or only works with one). It replaces parts of the game that Falcon has written itself, so it is not compatible with Falcon and never will be.";
+        verdict.runtimeBlocked = true;
+        verdict.reason = label + " is an optimization mod (or only works with one). The JVM runtime does not start replacements for Falcon's renderer or chunk code.";
         return verdict;
     }
     for (const std::string& category : categories) {
         if (normalized(category) == "optimization") {
-            verdict.blocked = true;
-            verdict.reason = label + " is filed under Optimization on Modrinth. Optimization mods replace parts of the game that Falcon has written itself, so they are not compatible with Falcon and never will be.";
+            verdict.runtimeBlocked = true;
+            verdict.reason = label + " is filed under Optimization on Modrinth. The JVM runtime does not start optimization mods that replace Falcon's own code.";
             return verdict;
         }
     }
     for (const std::string& needed : needs) {
         if (isKnownOptimizationMod(needed)) {
-            verdict.blocked = true;
-            verdict.reason = label + " needs " + needed + ", an optimization mod. Optimization mods are not compatible with Falcon and never will be.";
+            verdict.runtimeBlocked = true;
+            verdict.reason = label + " needs " + needed + ", an optimization mod. The JVM runtime does not start it with that unsupported replacement.";
             return verdict;
         }
     }

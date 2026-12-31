@@ -92,7 +92,7 @@ std::string usageText() {
            "                          by default the folder that holds the assets folder\n"
            "  --username <name>       The player's name (shown in chat); the launcher passes the account's\n"
            "  --uuid <id>             The player's account id\n"
-           "  --offline               Local single-player profile; no Microsoft token or online account services\n"
+           "  --offline               Local profile; no Microsoft token or ownership check (offline-mode servers only)\n"
            "  --game-dir <dir>        The .minecraft folder to use (its resourcepacks/ folder lists the packs)\n"
            "  --mods-dir <dir>        The folder the Mods screen lists (Falcon's own mods folder by default)\n"
            "  --packs <ids>@<s>       Select resource packs (comma-separated ids, lowest priority first, e.g.\n"
@@ -427,7 +427,6 @@ ClientOptions parseOptions(int argc, const char* const* argv) {
             throw std::invalid_argument("unknown option " + arg);
         }
     }
-    if (o.offline && o.connect) throw std::invalid_argument("--offline is for single-player and cannot be combined with --connect");
     if (o.recordPath && o.capturePath) throw std::invalid_argument("--record and --capture are two different runs: pick one");
     // A recording starts when a world is ready and stops after the last frame; with no world to open it would wait for ever,
     // in a hidden window nobody can click, and the scripted clicks that could open one do not fire before the recording starts.

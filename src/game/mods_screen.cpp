@@ -88,7 +88,8 @@ public:
         const ModsScreen::Listed& mod = screen_.mods()[index_];
         const Font& font = screen_.services().font;
         const int cx = r.x + 2, cy = r.y + 2;
-        if (mod.verdict.blocked) graphics.fill(cx - 1, cy - 1, cx + kIconSize + 1, cy + kIconSize + 1, 0xFF770000u);
+        // A runtime limitation is shown as a warning, not as an install/download block.
+        if (mod.verdict.runtimeBlocked) graphics.fill(cx - 1, cy - 1, cx + kIconSize + 1, cy + kIconSize + 1, 0xFF770000u);
         graphics.blit(screen_.iconTexture(index_, graphics), cx, cy, 0.0f, 0.0f, kIconSize, kIconSize, kIconSize, kIconSize);
         const int textX = cx + kIconSize + 3, maxWidth = std::max(20, r.x + r.width - 4 - textX);
         const std::vector<ModsScreen::Badge> badges = ModsScreen::badgesOf(mod);
@@ -234,7 +235,7 @@ ModsLayout computeModsLayout(int width, int height) {
 
 std::vector<ModsScreen::Badge> ModsScreen::badgesOf(const Listed& mod) {
     std::vector<Badge> out;
-    if (mod.verdict.blocked) out.push_back({"Not compatible", 0xFF550E0Eu, 0xFF7C2B2Bu});
+    if (mod.verdict.runtimeBlocked) out.push_back({"Not started", 0xFF552A0Eu, 0xFF7C4B2Bu});
     if (mod.info.environment == "client") out.push_back({"Client", 0xFF0E2A55u, 0xFF2B4B7Cu});
     else if (mod.info.environment == "server") out.push_back({"Server", 0xFF0E552Au, 0xFF2B7C4Bu});
     return out;
@@ -334,7 +335,7 @@ void ModsScreen::updateSectionButtons() {
 const jvm::ModReport* ModsScreen::reportOf(std::size_t index) {
     if (index >= mods_.size()) return nullptr;
     const Listed& mod = mods_[index];
-    if (mod.verdict.blocked || (mod.info.loader != "Fabric" && mod.info.loader != "Quilt")) return nullptr;
+    if (mod.verdict.runtimeBlocked || (mod.info.loader != "Fabric" && mod.info.loader != "Quilt")) return nullptr;
     if (!reports_[index]) {
         try {
             reports_[index] = jvm::runMod(mod.info.file);
@@ -373,7 +374,7 @@ void ModsScreen::showDetails() {
     const int width = descriptions_->width - 14;  // (a row of the list, less the scrollbar)
     const auto gap = [&] { descriptions_->addEntry<LinesEntry>(std::vector<std::string>{}, kModWhite); };
     const auto heading = [&](const char* text) { descriptions_->addEntry<LinesEntry>(std::vector<std::string>{text}, kModWhite); };
-    if (mod.verdict.blocked) {
+    if (mod.verdict.runtimeBlocked) {
         descriptions_->addEntry<LinesEntry>(wrapped(font(), mod.verdict.reason, width), kModWarning);
         gap();
     }
@@ -403,7 +404,7 @@ void ModsScreen::showDetails() {
         gap();
     }
     if (const jvm::ModReport* report = reportOf(static_cast<std::size_t>(selected_))) {
-        heading("What it does:");  // (read from its start-up code by Falcon's VM: nothing of it is loaded)
+        heading("What it does:");  // (supported start-up code ran in Falcon's VM; Mixin configurations were only read)
         std::vector<std::string> lines;
         for (const std::string& line : jvm::summarize(*report)) {
             for (const std::string& piece : wrapped(font(), line, width - 8)) lines.push_back(piece);
@@ -414,7 +415,7 @@ void ModsScreen::showDetails() {
     heading("Details:");
     for (const auto& [label, value] : details(mod.info)) descriptions_->addEntry<FactEntry>(font(), label, value, width);
     gap();
-    descriptions_->addEntry<LinesEntry>(wrapped(font(), "Mods are only listed for now: Falcon does not load them yet.", width), kModSummary);
+    descriptions_->addEntry<LinesEntry>(wrapped(font(), "The JVM reads supported Fabric and Quilt start-up code and lists its Mixin configurations; Mixins are not applied. Unsupported optimization mods are listed but not started.", width), kModSummary);
 }
 
 void ModsScreen::populate() {
@@ -483,7 +484,7 @@ void ModsScreen::init() {
     descriptions_ = nullptr;
     website_ = issues_ = nullptr;
     enable_ = reload_ = nullptr;
-    // The row of sections: Falcon's own mods, and the VM's behind a dropdown (they are only listed: Falcon does not run them).
+    // The row of sections: Falcon's own mods, and the VM's behind a dropdown (the JVM reads supported start-up code; unsupported mods remain listed).
     const int halfWidth = std::max(60, (l.sections.width - 6) / 2);
     sectionWasm_ = &addButton("WASM Mods (Falcon Mods)", {l.sections.x, l.sections.y, l.sections.width - 2, l.sections.height}, [this] { setSection(Section::Wasm); });
     sectionJava_ = &addButton("Java Mods (JVM Mods)", {l.sections.x + halfWidth + 4, l.sections.y, halfWidth, l.sections.height}, [this] { setSection(Section::Java); });
@@ -556,7 +557,7 @@ void ModsScreen::render(GuiGraphics& graphics, int mouseX, int mouseY, const Fra
     // The header of the right pane (ModsScreen.extractRenderState): the icon, the name and its badges, the version and who made it.
     const Listed& mod = mods_[static_cast<std::size_t>(selected_)];
     const Font& f = font();
-    if (mod.verdict.blocked) graphics.fill(l.headerX - 1, l.headerY - 1, l.headerX + kIconSize + 1, l.headerY + kIconSize + 1, 0xFF770000u);
+    if (mod.verdict.runtimeBlocked) graphics.fill(l.headerX - 1, l.headerY - 1, l.headerX + kIconSize + 1, l.headerY + kIconSize + 1, 0xFF770000u);
     graphics.blit(iconTexture(static_cast<std::size_t>(selected_), graphics), l.headerX, l.headerY, 0.0f, 0.0f, kIconSize, kIconSize, kIconSize, kIconSize);
     const int textX = l.headerX + 36, maxWidth = std::max(20, l.paneWidth - 36 - 4);
     const std::vector<Badge> badges = badgesOf(mod);

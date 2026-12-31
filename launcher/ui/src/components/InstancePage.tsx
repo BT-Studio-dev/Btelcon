@@ -232,7 +232,7 @@ export function InstancePage({ state }: { state: LauncherState }) {
 
       {account.offline && (
         <p className="page-note offline-notice">
-          Offline profile: play single-player with <strong>{account.name}</strong>. Multiplayer, friends, and online account features are disabled.
+          Offline profile: play locally as <strong>{account.name}</strong> or join servers that allow offline mode. Friends and Microsoft account features are disabled.
         </p>
       )}
       <Overview state={state} />

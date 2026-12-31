@@ -68,7 +68,7 @@ export function SignIn({ state }: { state: LauncherState }) {
         <section className="auth-card offline-card">
           <div className="auth-body">
             <h2>Play offline</h2>
-            <p>Create a local player name for single-player. No Microsoft sign-in is needed.</p>
+            <p>Create a local player name for offline play and offline-mode servers. No Microsoft sign-in is needed.</p>
             <form className="offline-form" onSubmit={(event) => { event.preventDefault(); void submitOffline(); }}>
               <label htmlFor="offline-player-name">Local player name</label>
               <input
@@ -86,7 +86,7 @@ export function SignIn({ state }: { state: LauncherState }) {
                 {offlineBusy ? 'Creating profile…' : 'Continue offline'}
               </button>
             </form>
-            <p className="offline-note">Single-player only. Multiplayer, friends, and other online account features are disabled.</p>
+            <p className="offline-note">Offline-mode servers are available. Friends, Realms, and Microsoft account features require a signed-in account.</p>
             {offlineError && <div className="offline-error" role="alert">{offlineError}</div>}
           </div>
         </section>

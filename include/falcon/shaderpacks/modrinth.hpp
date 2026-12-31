@@ -16,6 +16,7 @@ struct ShaderListing {
     std::string title;
     std::string description;
     std::string iconUrl;
+    std::string fallbackIconUrl;  // ordinary Modrinth artwork, tried when iconUrl cannot be decoded
     std::string bannerUrl;
     long long downloads = 0;
 };

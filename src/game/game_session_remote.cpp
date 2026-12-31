@@ -369,10 +369,6 @@ bool GameSession::takeCommandSuggestions(int& start, int& length, std::vector<st
 }
 
 bool GameSession::connectRemote(const std::string& host, int port, const std::string& username, std::string& error) {
-    if (services_.offline) {
-        error = "Multiplayer is disabled for an offline profile. Start again from the launcher with a Microsoft account to join a server.";
-        return false;
-    }
     remote_ = std::make_unique<net::MultiplayerClient>(*registry_);
     remote_->setClientInformation(clientInformationFromOptions());
     {  // the account (a server in online mode asks for it); without a token only a server that does not check accounts can be joined
@@ -1051,7 +1047,7 @@ void GameSession::pumpSkins() {
                     localCapeHash_ = d.hash;
                 } else if (!d.cape && own->hash == d.hash) {
                     localSkinHash_ = d.hash;
-                    if (!d.slim) hand_.setSkin(d.image);
+                    hand_.setSkin(d.image, d.slim);
                 }
             }
         }

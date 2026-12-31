@@ -75,8 +75,8 @@ void FalconExtrasScreen::init() {
          "Every menu of the game, pixel for pixel, and a world of its own: the terrain, the chunks, the mobs and the survival rules are reimplementations, not the game's code. It reads "
          "the files of a copy of the game you own, and nothing else."},
         {"icon/checkmark", "Mods", "Falcon's own mod loader",
-         "Mods go in Falcon's mods folder and are listed in Mods. A small bytecode interpreter runs them far enough to register their blocks, items and commands; optimization mods that "
-         "replace the renderer are turned away, since the renderer is this client's own."},
+         "Mods go in Falcon's mods folder and are listed in Mods. A small bytecode interpreter runs supported Fabric and Quilt start-up code far enough to register their blocks, items and commands; "
+         "optimization mods that replace the renderer are saved and listed but are not started by that interpreter."},
         {"icon/link", "Worlds and Logs", "Saved as the game saves",
          "A world made here is written to its own folder as the game's region files, with the player, the items and every block you changed.\nThe log, and a crash report when something "
          "goes wrong, sit in Falcon's folder."},

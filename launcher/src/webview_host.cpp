@@ -27,7 +27,7 @@ constexpr UINT WM_SIGNIN_CLOSE = WM_APP + 4;   // the player cancelled in the la
 constexpr UINT WM_SIGNIN_FINISH = WM_APP + 5;  // wParam: the sign-in window's number, lParam: a std::string* (the redirect address)
 constexpr wchar_t kSignInClass[] = L"FalconLauncherSignIn";
 constexpr wchar_t kWindowClass[] = L"FalconLauncherWindow";
-constexpr COLORREF kBackground = RGB((ui::kBg >> 16) & 0xff, (ui::kBg >> 8) & 0xff, ui::kBg & 0xff);
+COLORREF backgroundColor() { return RGB((ui::kBg >> 16) & 0xff, (ui::kBg >> 8) & 0xff, ui::kBg & 0xff); }
 
 // Memory-lean browser settings for the sign-in page: one renderer, the GPU work done inside the browser process, and none of
 // the browser's background services (updates, sync, translation, predictive networking ...).
@@ -135,7 +135,7 @@ bool WebHost::create() {
     wc.lpfnWndProc = &WebHost::windowProc;
     wc.hInstance = instance_;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(kBackground);
+    wc.hbrBackground = CreateSolidBrush(backgroundColor());
     wc.lpszClassName = kWindowClass;
     wc.hIcon = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
     wc.hIconSm = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
@@ -373,9 +373,10 @@ void WebHost::openSignIn(std::unique_ptr<SignInRequest> request) {
         if (win->done) win->done("", "the window could not be created");
         return;
     }
-    const BOOL dark = FALSE;
+    const BOOL dark = ui::kDarkTheme ? TRUE : FALSE;
     setDwm(win->hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    const COLORREF caption = kBackground, text = RGB(43, 21, 25);
+    const COLORREF caption = backgroundColor();
+    const COLORREF text = RGB((ui::kText >> 16) & 0xff, (ui::kText >> 8) & 0xff, ui::kText & 0xff);
     setDwm(win->hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
     setDwm(win->hwnd, 36 /* DWMWA_TEXT_COLOR */, &text, sizeof(text));
     if (options_.offscreen) SetLayeredWindowAttributes(win->hwnd, 0, 1, LWA_ALPHA);  // (tests: see-through and click-through, as the main window is)

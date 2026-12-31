@@ -107,7 +107,11 @@ std::string narrow(std::wstring_view wide) {
 #endif
 
 fs::path dataRoot() {
+#ifndef __ANDROID__
+    // Desktop test/development override. Android instead uses the app-private directory selected
+    // by LauncherActivity through FALCON_DATA_DIR; a desktop override must not redirect its data.
     if (const char* home = std::getenv("FALCON_LAUNCHER_HOME"); home != nullptr && *home != '\0') return fs::path(widen(home));
+#endif
 #ifdef _WIN32
     wchar_t buffer[MAX_PATH * 2];
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, static_cast<DWORD>(std::size(buffer)));

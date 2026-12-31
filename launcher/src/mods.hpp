@@ -1,6 +1,5 @@
 #pragma once
 
-#include "falcon/mods/optimization_mods.hpp"
 #include "http.hpp"
 #include "result.hpp"
 
@@ -17,12 +16,9 @@ namespace launcher {
 
 // One mod of a search, as Modrinth (https://modrinth.com) lists it.
 struct ModHit {
-    std::string projectId, slug, title, description, author, iconUrl;
+    std::string projectId, slug, title, description, author, iconUrl, fallbackIconUrl;
     std::int64_t downloads = 0;
     std::vector<std::string> categories;  // the loaders and kinds it is filed under: "fabric", "neoforge", "optimization" ...
-    // An optimization mod (Sodium, Lithium ...), or one that needs one: Falcon does not support them and never will, so it is not installed (mods/optimization_mods.hpp).
-    bool blocked = false;
-    std::string blockedReason;
 };
 
 struct ModSearchPage {
@@ -46,15 +42,15 @@ struct ModFile {
     std::vector<std::string> requiredProjects;  // the projects (ids) this version says it needs
 };
 
-// A project as Modrinth describes it (for the check that it is not an optimization mod).
+// A project as Modrinth describes it.
 struct ModProject {
-    std::string id, slug, title;
+    std::string id, slug, title, iconUrl, rawIconUrl;
     std::vector<std::string> categories;  // every category it is filed under, the extra ones too
 };
 
 // One shader pack of a search, as Modrinth (https://modrinth.com) lists it.
 struct ShaderListing {
-    std::string projectId, slug, title, description, author, iconUrl;
+    std::string projectId, slug, title, description, author, iconUrl, fallbackIconUrl;
     std::int64_t downloads = 0;
     std::vector<std::string> categories;  // "shader", "optifine", "iris" ...
 };
@@ -84,14 +80,10 @@ public:
     [[nodiscard]] Result<ModSearchPage> search(const ModQuery& query);
     [[nodiscard]] Result<ShaderSearchPage> searchShaders(const ShaderQuery& query);
     // The pictures as "data:image/...;base64,..." addresses (the page may not load anything from the network itself), in the order of `urls`; "" where there is none. Fetched side by side, remembered.
-    [[nodiscard]] std::vector<std::string> icons(const std::vector<std::string>& urls);
+    // When `fallbackUrls` has an entry at the same index, it is tried if the preferred picture cannot be fetched or decoded.
+    [[nodiscard]] std::vector<std::string> icons(const std::vector<std::string>& urls, const std::vector<std::string>& fallbackUrls = {});
     // The newest release (else the newest version) of the project for the game version, with its .jar (the one marked primary when there are several).
     [[nodiscard]] Result<ModFile> chooseFile(const std::string& projectId, const std::string& gameVersion, const std::string& loader, std::string_view extension = ".jar");
-    // The check that keeps optimization mods out (they are asked again here, not only marked in the search: a message to the launcher cannot get one through). A project is one when it is a
-    // known one, when Modrinth files it under Optimization, or (vetDependencies) when the version needs one; the jar that was downloaded is looked at once more by install(). A failure to ask
-    // is a failure to install: nothing is installed that was not checked.
-    [[nodiscard]] Result<falcon::OptimizationVerdict> vetProject(const std::string& projectId);
-    [[nodiscard]] Result<falcon::OptimizationVerdict> vetDependencies(const ModFile& file, const std::string& title);
     // Downloads the file into `modsDir` (through a temporary name, checked, then moved to its place; a file of the same name is replaced).
     [[nodiscard]] Result<InstalledMod> install(const ModFile& file, const std::string& title, const std::filesystem::path& modsDir, const std::atomic<bool>& cancel);
 

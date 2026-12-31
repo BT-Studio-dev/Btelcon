@@ -27,7 +27,7 @@ mod .jar --> ClassFile (parse) --> Vm: interpreter + natives + shims --> Capture
 * **`shims.cpp`**: the stand-ins that know what a call means: `Registry.register` (what a mod adds: items, blocks ...), `Identifier`, `Component`, the event `register` calls (the handler is kept and
   run again), key mappings, the loggers and `System.out` (into the report's log), `FabricLoader.isModLoaded`, `displayClientMessage` (into the client's chat).
 * **`mod_runtime.cpp`**: reads `fabric.mod.json` / `quilt.mod.json`, runs the `main` and `client` entry points, reads the mixin configs, and keeps the VM as a `ModInstance`. `ModHost` starts every
-  Fabric and Quilt mod of a folder (optimization mods are not started) and ticks them together.
+  supported Fabric and Quilt mod of a folder and ticks them together. Optimization mods remain searchable, downloadable and listed, but are not started because they replace Falcon's own renderer or chunk code.
 
 ## Shims
 
@@ -74,7 +74,7 @@ was pinned; a value is looked at as if it could be a pointer).
 * **No reflection, files, network, threads or `java.nio`**: those calls are shims. That is also what keeps a mod inside the VM: the only way out of it is a native that was written.
 * **The bytecode is trusted to be well formed** (a real JVM verifies it): a hand-made jar with broken bytecode can crash the client. The Mods screen only runs mods the player put in their own mods folder.
 * A string is bytes: a non-ASCII character is several `char`s. No garbage collection (a mod's start-up is short; the VM is dropped with the mod).
-* Games' own behaviour is not run: a mod whose point is its Mixins (most optimization mods, Mod Menu's buttons) has its mixins read and listed, never applied.
+* Games' own behaviour is not run: a mod whose point is its Mixins (most optimization mods, Mod Menu's buttons) has its mixins read and listed, never applied. Optimization mods are still downloaded and listed, but `ModHost` does not start them.
 
 ## Testing
 

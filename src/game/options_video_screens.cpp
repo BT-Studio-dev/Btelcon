@@ -651,6 +651,14 @@ void VideoSettingsScreen::apply() {
         const int value = o.read(m.pending);
         if (value != o.read(services_.options)) o.write(services_.options, value);
     });
+#ifdef __ANDROID__
+    // Android presents through EGL on its own frame clock. A cap plus VSync makes two waits in the
+    // path and commonly halves the result; do not let that combination survive the settings screen.
+    if (services_.options.framerateLimit > 0 && services_.options.framerateLimit < 260) {
+        services_.options.enableVsync = false;
+        model_->pending = services_.options;
+    }
+#endif
 }
 
 void VideoSettingsScreen::undo() {

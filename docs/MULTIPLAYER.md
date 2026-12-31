@@ -25,5 +25,7 @@ shulker box, dispenser, hopper, furnace, blast furnace, smoker, crafting table, 
 for a server that enforces secure profiles. Limits: a server's lectern and crafter are closed again at once (Falcon has no window for them), the clue of an enchanting table is shown by its number and not in the enchanting alphabet, the local player cannot steer a mount other than a boat, eating shows only the hand (no crumbs, no effects), the item in a loaded crossbow is not drawn, bubble columns do not move a boat, and so far this has been run only against a Paper test server in offline mode: online mode, blocks, the
 inventory, containers, entities, attacks, riding, trading and the chat and command signing are written from the packet layouts the game uses but not yet tried against a server.
 
+**Offline profiles.** A local profile has no Microsoft access token or ownership check. Join Server, Direct Connection and `--connect` can join servers that explicitly allow offline mode (`online-mode=false`); Microsoft online-account features still require a signed-in account.
+
 **Not built:** LAN world discovery (there is no "Scanning for games" row), the game's blocked-server list, the old pre-1.7 ping, and international (non-ASCII) host names
-are not converted to punycode. A ping that fails shows "Can't connect to server" with the unreachable icon; the game itself leaves some failures on its animated "pinging" bars.
+are not converted to punycode. The blocked-server list is a separate, unimplemented UI feature; it does not stop a player from explicitly joining an offline-mode server. A ping that fails shows "Can't connect to server" with the unreachable icon; the game itself leaves some failures on its animated "pinging" bars.

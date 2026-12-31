@@ -25,11 +25,11 @@ export function Start() {
       <dl className="facts">
         <div>
           <dt>Runs on</dt>
-          <dd>Windows 10 &amp; 11, and Linux with glibc 2.35 or newer.</dd>
+          <dd>Windows 10 &amp; 11, Linux, macOS 13+, and Android 8.0+.</dd>
         </div>
         <div>
           <dt>Needs</dt>
-          <dd>A Microsoft account that owns Minecraft: Java Edition, and a copy of the game’s files the launcher can download.</dd>
+          <dd>For online play, a Microsoft account that owns Minecraft: Java Edition; an offline single-player profile is also available.</dd>
         </div>
         <div>
           <dt>Never</dt>

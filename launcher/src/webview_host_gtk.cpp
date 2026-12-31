@@ -20,12 +20,14 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr const char* kOrigin = "falcon://app/";
-constexpr GdkRGBA kBackground = {
-    static_cast<double>((ui::kBg >> 16) & 0xff) / 255.0,
-    static_cast<double>((ui::kBg >> 8) & 0xff) / 255.0,
-    static_cast<double>(ui::kBg & 0xff) / 255.0,
-    1.0,
-};
+GdkRGBA backgroundColor() {
+    return GdkRGBA{
+        static_cast<double>((ui::kBg >> 16) & 0xff) / 255.0,
+        static_cast<double>((ui::kBg >> 8) & 0xff) / 255.0,
+        static_cast<double>(ui::kBg & 0xff) / 255.0,
+        1.0,
+    };
+}
 
 // Put in front of the page: the two names the UI page talks to the launcher with (window.chrome.webview, as under WebView2), and the function the host calls to hand it a message.
 constexpr const char* kShim = R"JS(
@@ -163,7 +165,8 @@ bool WebHost::create() {
     impl_->view = GTK_WIDGET(g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", context, "user-content-manager", impl_->content, nullptr));
     g_object_unref(context);  // (the view holds it)
     WebKitWebView* view = WEBKIT_WEB_VIEW(impl_->view);
-    webkit_web_view_set_background_color(view, &kBackground);
+    const GdkRGBA background = backgroundColor();
+    webkit_web_view_set_background_color(view, &background);
     WebKitSettings* settings = webkit_web_view_get_settings(view);
     webkit_settings_set_enable_developer_extras(settings, options_.devtools);
     webkit_settings_set_enable_write_console_messages_to_stdout(settings, options_.devtools);
@@ -346,7 +349,8 @@ void WebHost::openSignIn(const std::string& startUrl, const std::string& redirec
     sign->view = GTK_WIDGET(g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", context, nullptr));
     g_object_unref(context);
     WebKitWebView* view = WEBKIT_WEB_VIEW(sign->view);
-    webkit_web_view_set_background_color(view, &kBackground);
+    const GdkRGBA background = backgroundColor();
+    webkit_web_view_set_background_color(view, &background);
     WebKitSettings* settings = webkit_web_view_get_settings(view);
     webkit_settings_set_enable_developer_extras(settings, options_.devtools);
     // The sign-in is over when the page goes to the redirect address: the navigation is stopped and the address (with the code) is handed on. Nothing but https pages may be shown;

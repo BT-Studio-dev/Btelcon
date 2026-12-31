@@ -134,7 +134,8 @@ private:
 // Runs the entry points of a Fabric or Quilt mod (its `main`, then its `client`) in a VM of its own, and reads its Mixin classes.
 [[nodiscard]] ModReport runMod(const std::filesystem::path& jar, const RunOptions& options = {});
 
-// Every Fabric and Quilt mod in a folder, started (the optimization mods are left out: Falcon does not support them), and ticked together.
+// Every Fabric and Quilt mod in a folder that the JVM supports, started and ticked together. Optimization mods remain listed and downloadable,
+// but are left out of this runtime because they replace Falcon's own code.
 class ModHost {
 public:
     explicit ModHost(const std::filesystem::path& modsDir, const std::filesystem::path& gameDir = {});

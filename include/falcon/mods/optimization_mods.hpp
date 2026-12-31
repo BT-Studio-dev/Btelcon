@@ -6,14 +6,15 @@
 
 namespace falcon {
 
-// Optimization mods (Sodium, Lithium, Iris, FerriteCore ...) replace parts of the game that Falcon has written itself (the renderer, the lighting, the chunk loading), so they cannot
-// work with it, and never will: Falcon does not support them. The launcher does not install them, and the Mods screen says so when it finds one in the folder.
+// Optimization mods (Sodium, Lithium, Iris, FerriteCore ...) replace parts of the game that Falcon has written itself (the renderer, the lighting, the chunk loading).
+// They are allowed to be searched for, downloaded and listed; the JVM runtime can still decline to start one when its replacements are unsupported.
 //
 // Not one fixed list, so that a new one is caught too: a project is an optimization mod when it is a known one (by its id or slug), when Modrinth files it under the "optimization"
 // category, or when it needs one (Iris and Sodium Extra need Sodium).
 struct OptimizationVerdict {
-    bool blocked = false;
-    std::string reason;  // for the person: why it is not installed, in a sentence
+    bool blocked = false;        // presentation block: allow-all leaves this false
+    bool runtimeBlocked = false; // the JVM must not start this kind of mod
+    std::string reason;          // why the runtime declines it, in a sentence
 };
 
 // A mod known by its id or its Modrinth slug (case, dashes and underscores do not matter).

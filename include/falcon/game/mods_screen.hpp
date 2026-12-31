@@ -40,7 +40,7 @@ struct ModsLayout {
 //   * "WASM Mods (Falcon Mods)": the .wasm mods. These really run - inside an interpreter that can reach nothing but the host functions of Falcon's own mod API
 //     (mods/wasm/, docs/mods/) - and each can be switched on or off and reloaded from here. What they add and what they are allowed to do is on the right.
 //   * "Java Mods (JVM Mods)", behind a dropdown: the Fabric/Quilt/Forge jars, which Falcon reads and runs only its start-up code of (see mods/mod_info.hpp); they are
-//     listed with what they say about themselves, and an optimization mod is marked as not compatible (mods/optimization_mods.hpp).
+//     listed with what they say about themselves. Optimization mods are listed too; the runtime verdict only decides whether the JVM starts them.
 class ModsScreen : public Screen {
 public:
     ModsScreen(ScreenNavigator& navigator, ScreenServices& services);
@@ -49,14 +49,14 @@ public:
 
     struct Listed {
         ModInfo info;
-        OptimizationVerdict verdict;  // not compatible, and why
+        OptimizationVerdict verdict;  // presentation and runtime decisions are separate
     };
     [[nodiscard]] const std::vector<Listed>& mods() const { return mods_; }
     // The mod's icon as a texture (made on first use); the "unknown pack" picture when it has none.
     [[nodiscard]] const Texture2D& iconTexture(std::size_t index, GuiGraphics& graphics);
     [[nodiscard]] ScreenServices& services() { return services_; }
 
-    // The small boxes after a mod's name ("Client", "Not compatible" ...): the text and its two colours.
+    // The small boxes after a mod's name ("Client", "Not started" ...): the text and its two colours.
     struct Badge {
         std::string text;
         std::uint32_t outline, fill;
@@ -71,8 +71,8 @@ protected:
     void init() override;
 
 private:
-    // The two kinds of mods the screen holds: Falcon's own .wasm mods (the ones that really run, sandboxed) and the JVM mods the launcher installs, which are only
-    // listed and read. The second kind is behind a dropdown, since it is not what the screen is for any more.
+    // The two kinds of mods the screen holds: Falcon's own .wasm mods (sandboxed) and the JVM mods the launcher installs. The JVM reads supported
+    // Fabric/Quilt start-up code; the second kind is behind a dropdown because it is not the screen's primary purpose.
     enum class Section { Wasm, Java };
     void setSection(Section section);
     void updateSectionButtons();

@@ -79,19 +79,14 @@ void TitleScreen::init() {
     // Singleplayer and Options open on top of the main menu (Done / Escape come back).
     addButton(text("menu.singleplayer"), l.singleplayer, openScreen<SelectWorldScreen>(navigator_, services_));
     // Multiplayer: the third-party warning first, unless the player turned it off; then the server list.
-    // An offline profile is deliberately single-player: show a locked button and explain why on hover.
-    if (services_.offline) {
-        auto& multiplayer = addLockedButton(text("menu.multiplayer"), l.multiplayer);
-        multiplayer.tooltip = "Offline profile: multiplayer and online account features are disabled.";
-    } else {
-        addButton(text("menu.multiplayer"), l.multiplayer, [this] {
-            if (services_.options.skipMultiplayerWarning) {
-                navigator_.push(std::make_unique<JoinMultiplayerScreen>(navigator_, services_));
-            } else {
-                navigator_.push(std::make_unique<SafetyScreen>(navigator_, services_));
-            }
-        });
-    }
+    // An offline profile has no Microsoft token, but can join servers which explicitly allow offline mode.
+    addButton(text("menu.multiplayer"), l.multiplayer, [this] {
+        if (services_.options.skipMultiplayerWarning) {
+            navigator_.push(std::make_unique<JoinMultiplayerScreen>(navigator_, services_));
+        } else {
+            navigator_.push(std::make_unique<SafetyScreen>(navigator_, services_));
+        }
+    });
     // Minecraft Realms is a Mojang online service this client does not talk to: shown with the
     // padlock, like the other buttons that lead somewhere that does not exist here.
     auto& realms = addLockedButton(text("menu.online"), l.realms);
@@ -133,7 +128,7 @@ void TitleScreen::render(GuiGraphics& graphics, int mouseX, int mouseY, const Fr
     renderLogo(graphics, alpha);
     if (options_.splash && !services_.options.hideSplashTexts) renderSplash(graphics, alpha, time.millis);
 
-    graphics.text(services_.offline ? "Offline profile - single-player only; online features disabled" : options_.versionText,
+    graphics.text(services_.offline ? "Offline profile - offline-mode servers; Microsoft account features disabled" : options_.versionText,
                   2.0f, static_cast<float>(height_ - 10), argbWhite(alpha));
     graphics.text(footerText_, static_cast<float>(footerX_), static_cast<float>(footerY_), argbWhite(alpha));
 }

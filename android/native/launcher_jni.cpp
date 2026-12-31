@@ -1,5 +1,5 @@
 // The launcher inside the app: LauncherActivity (java/) shows the launcher's page in a web view and passes its messages to the same App the desktop launchers
-// run. Microsoft accounts are ownership-checked; a local offline profile starts single-player with an empty token and --offline.
+// run. Microsoft accounts are ownership-checked; a local offline profile starts with an empty token and --offline, so only servers that permit offline mode can admit it.
 
 #include "jni_util.hpp"
 
@@ -52,6 +52,7 @@ JNIEXPORT void JNICALL Java_xyz_literaluu_falcon_LauncherActivity_nativeStart(JN
     launcher::AppHooks hooks;
     hooks.emit = [](const std::string& json) { toActivity("emit", json); };
     hooks.quit = [] { toActivity("quit", ""); };
+    hooks.openFolder = [](const std::string& path) { toActivity("openFolder", path); };
     hooks.beginSignIn = [](const std::string& url, const std::string& prefix, std::function<void(const std::string&, const std::string&)> done) {
         {
             const std::lock_guard<std::mutex> lock(g_signInMutex);

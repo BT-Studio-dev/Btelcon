@@ -16,7 +16,15 @@ std::optional<std::filesystem::path> environmentPath(const char* name) {
 }  // namespace
 
 std::optional<std::filesystem::path> minecraftDir() {
-#ifdef _WIN32
+#ifdef __ANDROID__
+    // Java selects one app-private game folder for the launcher and the client. The launcher also passes
+    // --game-dir explicitly; this fallback keeps direct embedders on that same folder. A legacy .minecraft
+    // folder left after a merge conflict is selected with FALCON_GAME_DIR, never silently ignored.
+    if (const auto game = environmentPath("FALCON_GAME_DIR"); game && game->is_absolute()) return *game;
+    if (const auto data = environmentPath("FALCON_DATA_DIR"); data && data->is_absolute()) return *data / "game";
+    if (const auto home = environmentPath("HOME")) return *home / "Falcon" / "game";
+    return std::nullopt;
+#elif defined(_WIN32)
     if (const auto appData = environmentPath("APPDATA")) return *appData / ".minecraft";
     return std::nullopt;
 #elif defined(__APPLE__)
@@ -30,7 +38,12 @@ std::optional<std::filesystem::path> minecraftDir() {
 }
 
 std::optional<std::filesystem::path> falconDataDir() {
-#ifdef _WIN32
+#ifdef __ANDROID__
+    // Java supplies the app-private files/Falcon directory after migrating the old XDG-style folder.
+    if (const auto data = environmentPath("FALCON_DATA_DIR"); data && data->is_absolute()) return *data;
+    if (const auto home = environmentPath("HOME")) return *home / "Falcon";
+    return std::nullopt;
+#elif defined(_WIN32)
     if (const auto local = environmentPath("LOCALAPPDATA")) return *local / "Falcon";
     // Windows XP and Server 2003 (NT 5.x) and older have no LOCALAPPDATA.
     if (const auto appData = environmentPath("APPDATA")) return *appData / "Falcon";

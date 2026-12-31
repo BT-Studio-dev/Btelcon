@@ -1,5 +1,6 @@
 // Client tests: core.
 #include "test_support.hpp"
+#include "falcon/game/touch_controls.hpp"
 
 void test_client_identity() {
     falcon::Client client{falcon::ClientOptions{}};
@@ -8,6 +9,50 @@ void test_client_identity() {
 }
 
 // A job runs once. (With the move alone, libc++ kept the job in its slot and ran it for ever.)
+void test_touch_input_state() {
+    using falcon::KeyId;
+    using falcon::TouchInputState;
+    const KeyId key = KeyId::keyboard(69);  // E
+    TouchInputState state;
+    CHECK(state.press(key));
+    CHECK(state.release(key));  // a quick tap queues one release, not an immediate up
+    const auto tap = state.takeReleases();
+    CHECK(tap.size() == 1 && tap.front() == key);
+    CHECK(state.takeReleases().empty());
+
+    // Two fingers on one binding: only the last release lets go. A tap on the
+    // second holder must still release its own count, even though it returns false.
+    CHECK(state.press(key));
+    CHECK(!state.press(key));
+    CHECK(!state.release(key));
+    CHECK(state.release(key));
+    CHECK(state.takeReleases().size() == 1);
+
+    // Repeated taps by a second holder also balance without releasing the first holder.
+    CHECK(state.press(key));
+    CHECK(!state.press(key));
+    CHECK(!state.release(key));
+    CHECK(!state.press(key));
+    CHECK(!state.release(key));
+    CHECK(state.release(key));
+    CHECK(state.takeReleases().size() == 1);
+
+    // A new press before the deferred release cancels the old release.
+    CHECK(state.press(key));
+    CHECK(state.release(key));
+    CHECK(state.press(key));
+    CHECK(state.takeReleases().empty());
+    CHECK(state.release(key));
+    CHECK(state.takeReleases().size() == 1);
+
+    // Keyboard and mouse codes are separate even when their numeric values match.
+    const KeyId mouse = KeyId::mouse(69);
+    CHECK(state.press(mouse));
+    CHECK(state.release(mouse));
+    const auto mouseRelease = state.takeReleases();
+    CHECK(mouseRelease.size() == 1 && mouseRelease.front().type == KeyId::Type::Mouse);
+}
+
 void test_cull_worker_runs_once() {
     falcon::CullWorker worker;
     std::atomic<int> runs{0};
@@ -48,14 +93,11 @@ void test_options() {
     CHECK(local.offline && local.username && *local.username == "Local_Player");
     CHECK(local.uuid && *local.uuid == "069a79f444e94726a5befca90e38aaf5");
     CHECK(falcon::usageText().find("--offline") != std::string::npos);
+    // A local profile may join a server which permits offline mode. It still has no Microsoft token;
+    // online-mode servers apply their own authentication check during login.
     const char* remote[] = {"Falcon", "--offline", "--connect", "localhost"};
-    bool offlineRemoteRejected = false;
-    try {
-        (void)falcon::parseOptions(4, remote);
-    } catch (const std::invalid_argument&) {
-        offlineRemoteRejected = true;
-    }
-    CHECK(offlineRemoteRejected);
+    const auto remoteOptions = falcon::parseOptions(4, remote);
+    CHECK(remoteOptions.offline && remoteOptions.connect && *remoteOptions.connect == "localhost");
 }
 
 // Regression test for "the loading screen never goes away" at a small render distance. A chunk is ready once it and its 8

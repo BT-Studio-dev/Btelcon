@@ -8,6 +8,7 @@ int main() {
     falcon::installBlockRegistry(falcon::BlockRegistry::makeMinimal());  // the tests need no game files for blocks
     test_client_identity();
     test_options();
+    test_touch_input_state();
     test_cull_worker_runs_once();
     test_stream_radius_covers_ready_area();
     test_mipmaps();

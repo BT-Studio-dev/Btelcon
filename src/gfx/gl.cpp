@@ -3,10 +3,14 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 #include <string>
+#include <sstream>
+#include <vector>
 
 namespace falcon::gl {
 
@@ -74,9 +78,18 @@ void load() {
         GetShadingRateImagePaletteNV = nullptr;
     }
     const char* version = reinterpret_cast<const char*>(GetString(VERSION));
-    if (version == nullptr || std::sscanf(version, "%d.%d", &contextMajor, &contextMinor) != 2) {
+    bool versionRead = false;
+    if (version != nullptr && gGles) {
+        // GL ES reports "OpenGL ES 3.2", not a leading numeric version. Keep the real
+        // 3.2 capabilities instead of treating every ES context as desktop 3.3.
+        if (const char* es = std::strstr(version, "ES"); es != nullptr) {
+            versionRead = std::sscanf(es + 2, "%d.%d", &contextMajor, &contextMinor) == 2;
+        }
+    }
+    if (!versionRead && version != nullptr) versionRead = std::sscanf(version, "%d.%d", &contextMajor, &contextMinor) == 2;
+    if (!versionRead) {
         contextMajor = 3;
-        contextMinor = 3;
+        contextMinor = gGles ? 2 : 3;
     }
     if (std::getenv("FALCON_NO_BASEVERTEX") != nullptr) DrawElementsBaseVertex = nullptr;  // (to test the 3.1 fallback on a newer driver)
 }
@@ -88,6 +101,56 @@ bool openGl31Mode() { return gOpenGl31; }
 void requestGles(bool on) { gGles = on; }
 
 bool glesMode() { return gGles; }
+
+namespace {
+
+std::string adaptShaderToEs(const std::string& source) {
+    const std::string header = "#version 320 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\nprecision highp sampler3D;\n";
+    std::size_t lineStart = 0;
+    while (lineStart <= source.size()) {
+        const std::size_t lineEnd = source.find('\n', lineStart);
+        const std::size_t end = lineEnd == std::string::npos ? source.size() : lineEnd;
+        const std::size_t first = source.find_first_not_of(" \t\r", lineStart);
+        if (first != std::string::npos && first < end && source.compare(first, 8, "#version") == 0 &&
+            first + 8 < end && std::isspace(static_cast<unsigned char>(source[first + 8])) != 0) {
+            const std::string version = source.substr(first, end - first);
+            std::istringstream fields(version.substr(8));
+            int number = 0;
+            std::string profile;
+            if ((fields >> number >> profile) && profile == "es") return source;  // already an ES shader
+            const std::size_t replaceEnd = lineEnd == std::string::npos ? source.size() : lineEnd + 1;
+            std::string out = source;
+            out.replace(first, replaceEnd - first, header);
+            return out;
+        }
+        if (lineEnd == std::string::npos) break;
+        lineStart = lineEnd + 1;
+    }
+    return header + source;
+}
+
+}  // namespace
+
+void shaderSource(GLuint shader, GLsizei count, const GLchar* const* strings, const GLint* lengths) {
+    if (!gGles || count <= 0 || strings == nullptr) {
+        ShaderSource(shader, count, strings, lengths);
+        return;
+    }
+    // glShaderSource concatenates its segments. Adapt the combined source once: adapting each
+    // segment separately would put a second #version directive in the middle of the shader.
+    std::string source;
+    for (GLsizei i = 0; i < count; ++i) {
+        if (strings[i] == nullptr) continue;
+        const GLchar* text = strings[i];
+        if (lengths != nullptr && lengths[i] >= 0) source.append(text, static_cast<std::size_t>(lengths[i]));
+        else source += text;
+    }
+    std::string adapted = adaptShaderToEs(source);
+    const GLchar* text = adapted.c_str();
+    const GLint length = static_cast<GLint>(adapted.size());
+    // The driver copies the string during this call; adapted stays alive until it returns.
+    ShaderSource(shader, 1, &text, &length);
+}
 
 int glslVersion() {
     if (gGles) return 330;  // (no 1.40 rewrite: ES has layout(location = N))

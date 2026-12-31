@@ -23,6 +23,17 @@ export default function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
   const content = useRef<HTMLDivElement>(null);
   const phase = state?.phase ?? 'boot';
+  const darkTheme = state?.settings.darkTheme;
+
+  // The native state is authoritative once it arrives. The inline startup style covers the first frame; this also keeps
+  // the choice in the WebView's storage when the page is reloaded.
+  useEffect(() => {
+    if (darkTheme === undefined) return;
+    const root = document.documentElement;
+    root.dataset.theme = darkTheme ? 'dark' : 'light';
+    root.style.colorScheme = darkTheme ? 'dark' : 'light';
+    try { window.localStorage.setItem('falcon-dark-theme', darkTheme ? '1' : '0'); } catch { /* storage can be disabled */ }
+  }, [darkTheme]);
 
   // Signing out (or in again) starts from the home page.
   useEffect(() => {
@@ -54,7 +65,7 @@ export default function App() {
       <div className="app">
         <TitleBar controls={state.app.platform !== 'android'} />
         <div className="body">
-          <Sidebar page={page} onPage={setPage} account={state.account} running={state.game.status === 'running'} shaders={state.app.platform !== 'android'} />
+          <Sidebar page={page} onPage={setPage} account={state.account} running={state.game.status === 'running'} />
           <div className="content" ref={content}>
             {page === 'home' && <InstancePage state={state} />}
             {page === 'mods' && <ModsPage state={state} />}

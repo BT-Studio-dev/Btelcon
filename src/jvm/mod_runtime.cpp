@@ -638,7 +638,7 @@ ModHost::ModHost(const std::filesystem::path& modsDir, const std::filesystem::pa
         if (info.loader != "Fabric" && info.loader != "Quilt") continue;
         std::vector<std::string> needs;
         for (const std::string& dependency : info.depends) needs.push_back(dependency.substr(0, dependency.find(' ')));
-        if (judgeOptimization(info.id, info.name, {}, needs).blocked) continue;  // (not compatible with Falcon: not started)
+        if (judgeOptimization(info.id, info.name, {}, needs).runtimeBlocked) continue;  // (listed/downloaded, but the JVM does not start this replacement)
         try {
             auto instance = std::make_unique<ModInstance>(info.file, options);
             if (instance->report().supported) mods_.push_back(std::move(instance));

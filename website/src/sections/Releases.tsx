@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RELEASE, REPO, changelog } from '../data';
+import { REPO, changelog } from '../data';
 import { Arrow } from '../icons';
 import { Section } from '../ui';
 
@@ -27,9 +27,9 @@ export function Releases() {
         <header className="release-head">
           <h3>
             Falcon {release.version}
-            {active === 0 ? <span className="flag mono">Latest</span> : null}
+            {active === 0 ? <span className="flag mono">{release.version.includes('beta') ? 'Beta' : 'Latest'}</span> : null}
           </h3>
-          <a className="text-link" href={RELEASE} target="_blank" rel="noreferrer">
+          <a className="text-link" href={`${REPO}/releases/tag/v${release.version}`} target="_blank" rel="noreferrer">
             Release notes
             <Arrow />
           </a>

@@ -646,7 +646,7 @@ struct Views {
         pad(*hero, 48);
         hero->draw = [](Painter& p, const Box& b) { drawPicture(p, Picture::Landscape, {std::round(b.x), std::round(b.y), std::round(b.w), std::round(b.h)}, 0.5f, 1.0f); };
         hero->add(picture(Picture::Wordmark, 60));
-        NodePtr tagline = text("p", flag(account, "offline") ? "Offline profile - single-player only; online features disabled" : "Minecraft, rebuilt in C++.", font(18, kText));
+        NodePtr tagline = text("p", flag(account, "offline") ? "Offline profile - offline-mode servers; Microsoft account features disabled" : "Minecraft, rebuilt in C++.", font(18, kText));
         tagline->margin[0] = 8;
         hero->add(std::move(tagline));
 
@@ -725,7 +725,9 @@ struct Views {
 
     // ---- settings
     NodePtr toggle(const std::string& id, bool on, const std::string& key) const {
-        const bool sent = key == "keepOpen" ? on : !on;  // (that switch shows the opposite of what it sets)
+        // `on` is the displayed switch state. Normal settings send its inverse; Minimise displays the inverse of keepOpen,
+        // so its new keepOpen value is `on` itself.
+        const bool sent = key == "keepOpen" ? on : !on;
         NodePtr n = box("label.switch-wrap");
         n->width = 64;
         n->height = 32;
@@ -771,10 +773,11 @@ struct Views {
         }
         return n;
     }
-    static std::vector<NodePtr> rows(NodePtr a, NodePtr b = nullptr) {
+    static std::vector<NodePtr> rows(NodePtr a, NodePtr b = nullptr, NodePtr c = nullptr) {
         std::vector<NodePtr> out;
         out.push_back(std::move(a));
         if (b) out.push_back(std::move(b));
+        if (c) out.push_back(std::move(c));
         return out;
     }
 
@@ -789,7 +792,9 @@ struct Views {
         n->add(settingCard("Launcher", rows(settingRow(settingText("Update Falcon automatically", "Check GitHub at startup and install verified updates for the launcher and bundled client."),
                                                       toggle("autoUpdate", flag(values, "autoUpdate"), "autoUpdate")),
                                            settingRow(settingText("Minimise the launcher", "Get this window out of the way once the game starts. It comes back when you close the game."),
-                                                      toggle("closeLauncher", !flag(values, "keepOpen"), "keepOpen")))));
+                                                      toggle("closeLauncher", !flag(values, "keepOpen"), "keepOpen")),
+                                           settingRow(settingText("Dark theme", "Use dark surfaces in the launcher and on Android."),
+                                                      toggle("darkTheme", flag(values, "darkTheme"), "darkTheme")))));
         const auto open = [&](const std::string& id, const std::string& which) { return with(column("div.setting-control"), button(id, {Plain, Small}, kFolder, "Open", calling("openFolder", {{"which", which}}))); };
         const std::string gameStatus = str(at(state, "game"), "status") == "missing" ? "Not downloaded yet. " : "";
         n->add(settingCard("Files", rows(settingRow(settingText("Game files", gameStatus + str(app, "gameDir")), open("openFiles", "game")),
@@ -798,7 +803,7 @@ struct Views {
             NodePtr who = row("div.setting-who", 12);
             who->minWidth = 0;
             who->add(avatar(account, 40));
-            who->add(settingText(str(account, "name"), flag(account, "offline") ? "Local offline profile · single-player only" : "Signed in with Microsoft"));
+            who->add(settingText(str(account, "name"), flag(account, "offline") ? "Local offline profile · offline-mode servers" : "Signed in with Microsoft"));
             n->add(settingCard("Account", rows(settingRow(std::move(who), with(row("div.setting-control"), button("signOut", {Danger, Small}, kSignOut, flag(account, "offline") ? "Remove offline profile" : "Sign out", calling("signOut")))))));
         }
         NodePtr version = text("span.muted", "Minecraft \037" + str(app, "gameVersion"), font(14, kMuted));
@@ -913,41 +918,30 @@ struct Views {
     }
 
     // The icon of a listing: a picture, the demo mode's made-up SVG, or a placeholder.
-    NodePtr listingIcon(const std::string& cls, const std::string& uri, const char* placeholder, bool blocked) const {
+    NodePtr listingIcon(const std::string& cls, const std::string& uri, const char* placeholder) const {
         NodePtr n = box(cls);
         n->width = n->height = 64;
         n->shrink = 0;
-        if (!blocked) frame(*n, kPanel2, 0);
-        else n->pad[0] = n->pad[1] = n->pad[2] = n->pad[3] = 1;  // (the border, which is faded and greyed with the picture)
+        frame(*n, kPanel2, 0);
         if (uri.rfind("data:image/svg+xml", 0) == 0) {
             const std::string svg = dataUriBytes(uri);
             const std::size_t fill = svg.find("fill=\"#"), letter = svg.find("</text>");
             const Color color = fill == std::string::npos ? kPanel2 : rgb(static_cast<std::uint32_t>(std::strtoul(svg.c_str() + fill + 7, nullptr, 16)));
             const std::string glyph = letter == std::string::npos || letter == 0 ? "" : svg.substr(letter - 1, 1);
             Fonts* fonts = &ui.fonts_;
-            n->draw = [color, glyph, blocked, fonts](Painter& p, const Box& b) {
+            n->draw = [color, glyph, fonts](Painter& p, const Box& b) {
                 const float x = std::round(b.x), y = std::round(b.y);
-                const auto gray = [](Color c) {
-                    const auto v = static_cast<Color>(0.2126f * static_cast<float>((c >> 16) & 255) + 0.7152f * static_cast<float>((c >> 8) & 255) + 0.0722f * static_cast<float>(c & 255) + 0.5f);
-                    return 0xff000000u | (v << 16) | (v << 8) | v;
-                };
-                if (blocked) {
-                    p.layer(0.5f);
-                    p.rect({x, y, 64, 64}, gray(kPanel2), 12);
-                    p.border({x, y, 64, 64}, (gray(kLine) & 0xffffffu) | (kLine & 0xff000000u), 1, 12);
-                }
                 p.save();
                 p.clip({x + 1, y + 1, 62, 62}, 11);
-                p.rect({x + 1, y + 1, 62, 62}, blocked ? gray(color) : color, 14 * 62.0f / 64);
+                p.rect({x + 1, y + 1, 62, 62}, color, 14 * 62.0f / 64);
                 TextStyle style = font(34 * 62.0f / 64, kWhite, 700);
                 style.arial = true;
                 p.text(style, glyph, x + 32 - fonts->shape(style, glyph).width / 2, y + 1 + 44 * 62.0f / 64);
                 p.restore();
-                if (blocked) p.restore();
             };
         } else if (!uri.empty()) {
             const sk::Image* image = ui.picture(uri);
-            n->draw = [image, blocked](Painter& p, const Box& b) { p.image(image, {std::round(b.x) + 1, std::round(b.y) + 1, 62, 62}, 11, false, true, blocked, blocked ? 0.5f : 1.0f); };
+            n->draw = [image](Painter& p, const Box& b) { p.image(image, {std::round(b.x) + 1, std::round(b.y) + 1, 62, 62}, 11, false, true); };
         } else {
             n->cls += ".placeholder";
             n->align = Align::Center;
@@ -957,9 +951,9 @@ struct Views {
         return n;
     }
 
-    static NodePtr listing(const std::string& cls, bool blocked, Color border) {
+    static NodePtr listing(const std::string& cls, Color border) {
         NodePtr n = row(cls, 14);
-        frame(*n, blocked ? kBlockedBg : kPanel, 0, border);
+        frame(*n, kPanel, 0, border);
         pad(*n, 14);
         return n;
     }
@@ -1009,14 +1003,13 @@ struct Views {
         const std::string id = str(hit, "projectId");
         const json& installed = at(at(mods, "installed"), id.c_str());
         const std::string busy = str(at(mods, "busy"), id.c_str());
-        const bool blocked = flag(hit, "blocked");
-        NodePtr n = listing(blocked ? "li.mod.blocked" : "li.mod", blocked, blocked ? kErrorBorder : kLine);
-        n->add(listingIcon("img.mod-icon", str(hit, "icon"), kBox, blocked));
+        NodePtr n = listing("li.mod", kLine);
+        n->add(listingIcon("img.mod-icon", str(hit, "icon"), kBox));
         NodePtr words = column("div.mod-text");
         words->grow = 1;
         words->basis = 0;
         words->minWidth = 0;
-        words->add(head("mod", str(hit, "title"), str(hit, "author"), blocked ? kText2 : kText));
+        words->add(head("mod", str(hit, "title"), str(hit, "author"), kText));
         words->add(description("p.mod-desc", str(hit, "description")));
         NodePtr facts = meta("div.mod-meta");
         facts->add(downloads(formatCount(num(hit, "downloads"))));
@@ -1032,16 +1025,10 @@ struct Views {
             e->margin[0] = 7;
             return e;
         };
-        const std::string reason = str(hit, "blockedReason");
-        if (blocked) words->add(problem(reason.empty() ? "Optimization mods are not compatible with Falcon and never will be." : reason));
         if (const auto failure = ui.modFailures_.find(id); failure != ui.modFailures_.end()) words->add(problem(failure->second));
         n->add(std::move(words));
         NodePtr action = listingAction("div.mod-action");
-        if (blocked) {
-            NodePtr b = button("mod." + id, {Plain, Small, true}, kShield, "Not compatible", {});
-            b->title = reason;
-            action->add(std::move(b));
-        } else if (!busy.empty()) {
+        if (!busy.empty()) {
             NodePtr b = button("mod." + id, {Plain, Small, true}, kSpinner, "Installing", {}, true);
             b->title = busy;
             action->add(std::move(b));
@@ -1087,27 +1074,10 @@ struct Views {
 
         const auto plain = [](const std::string& w) { return Span{w, font(13, kText2), "", 0}; };
         const auto bold = [](const std::string& w) { return Span{w, font(13, kText, 650), "strong", 0}; };
-        stack->add(admonition("Optimization mods are not compatible with Falcon, and never will be",
-                              paragraph("p", {plain("Mods like "), bold("Sodium"), plain(", "), bold("Lithium"), plain(", "), bold("Iris"), plain(" and "), bold("FerriteCore"),
-                                              plain(" replace parts of the game that Falcon has written itself: the renderer, the lighting and the chunk loading. They cannot work with it, so Falcon does not support them and the "
-                                                    "launcher does not install them. Mods that need one are left out too.")},
+        stack->add(admonition("Java JAR downloads are allowed",
+                              paragraph("p", {plain("Modrinth results, including "), bold("Sodium"), plain(", "), bold("Lithium"), plain(", "), bold("Iris"), plain(" and "), bold("FerriteCore"),
+                                              plain(" can be downloaded and saved. Falcon\xe2\x80\x99s JVM runs supported Fabric and Quilt start-up code; optimization mods that replace its renderer or chunk code are listed but not started.")},
                                         13 * 1.55f)));
-        if (const json& blocked = at(m, "blocked"); blocked.is_array() && !blocked.empty()) {
-            const bool one = blocked.size() == 1;
-            NodePtr body = column("div");
-            NodePtr list = column("ul.mods-blocked", 4);
-            list->margin[0] = 2;
-            list->margin[2] = 10;
-            for (const json& mod : blocked) {
-                NodePtr item = paragraph("li", {{str(mod, "name") + " ", font(13, kText, 650), "strong", 0}, {str(mod, "file"), mono(11.5f, kText2), "span.path", 0}}, 0);
-                item->id = "blocked." + str(mod, "file");
-                item->title = str(mod, "reason");
-                list->add(std::move(item));
-            }
-            body->add(std::move(list));
-            body->add(text("p", std::string("Falcon will not use \037") + (one ? "it" : "them") + "\037. You can delete \037" + (one ? "the file" : "the files") + "\037 from the mods folder.", font(13, kText2), 13 * 1.55f));
-            stack->add(admonition(one ? "An optimization mod is in your mods folder" : std::to_string(blocked.size()) + " optimization mods are in your mods folder", std::move(body)));
-        }
 
         NodePtr tools = row("section.card.toolbar", 10);
         frame(*tools, kPanel, 12, kLine);
@@ -1133,7 +1103,7 @@ struct Views {
         stack->add(std::move(tools));
 
         stack->add(pageNote({said("Mods come from "), loud("Modrinth"), said(" and are saved as .jar files in "), code(str(m, "dir")),
-                             said(". Falcon is not built on Java, so it does not run .jar mods itself yet; installing one only puts the file there.")}));
+                             said(". The game\xe2\x80\x99s JVM supports Fabric and Quilt start-up code within its documented limits; Mixins are read, never applied.")}));
 
         if (!ui.modsError_.empty()) stack->add(errorCard({{"code", "network"}, {"message", ui.modsError_}}, "modsError", "Try again", [target] { target->searchMods(0); }));
         const std::size_t count = ui.modHits_.size();
@@ -1262,8 +1232,8 @@ struct Views {
             for (const auto& [key, pack] : installed.items()) {
                 const std::string id = str(pack, "id");
                 const bool iris = flag(pack, "iris"), enabled = str(s, "enabled") == id;
-                NodePtr card_ = listing(iris ? "li.shader-pack.iris" : "li.shader-pack", false, iris ? kIrisBorder : kLine);
-                card_->add(listingIcon("img.shader-icon", str(pack, "icon"), kSparkles, false));
+                NodePtr card_ = listing(iris ? "li.shader-pack.iris" : "li.shader-pack", iris ? kIrisBorder : kLine);
+                card_->add(listingIcon("img.shader-icon", str(pack, "icon"), kSparkles));
                 NodePtr facts = meta("div.shader-meta");
                 if (!str(pack, "version").empty()) facts->add(text("span", "v\037" + str(pack, "version"), font(12, kMuted)));
                 if (iris) facts->add(chip("Iris/OptiFine", true));
@@ -1286,8 +1256,8 @@ struct Views {
             NodePtr list = column("ul.content-list", 10);
             for (const json& hit : ui.shaderHits_) {
                 const std::string id = str(hit, "projectId"), title = str(hit, "title");
-                NodePtr card_ = listing("li.shader-pack", false, kLine);
-                card_->add(listingIcon("img.shader-icon", str(hit, "icon"), kSparkles, false));
+                NodePtr card_ = listing("li.shader-pack", kLine);
+                card_->add(listingIcon("img.shader-icon", str(hit, "icon"), kSparkles));
                 NodePtr facts = meta("div.shader-meta");
                 // (on the web page this line is plain inline text: the arrow stands on the baseline, a real space after it)
                 NodePtr count = row("span", 0, Align::Start);
@@ -1457,7 +1427,7 @@ struct Views {
             if (!busy && !message.empty()) body->add(centeredText("div.auth-note", message, font(12.5f, kAmber)));
             body->add(centeredText("p", "You type your password on Microsoft\xe2\x80\x99s own page. Falcon never sees it.", font(14, kMuted), 14 * 1.6f));
             body->add(centeredText("h2", "Play offline", font(16, kText, 700)));
-            body->add(centeredText("p", "Create a local player name for single-player. No Microsoft sign-in is needed.", font(13, kMuted), 13 * 1.5f));
+            body->add(centeredText("p", "Create a local player name for offline play and offline-mode servers. No Microsoft sign-in is needed.", font(13, kMuted), 13 * 1.5f));
             NodePtr offlineInput = search("offlineName", ui.offlineField_, "Player name", kLock);
             offlineInput->grow = 0;
             offlineInput->basis = 0;
@@ -1468,7 +1438,7 @@ struct Views {
             NodePtr continueOffline = button("startOffline", {Brand, Normal, busy}, nullptr, "Continue offline", [target] { target->startOffline(); });
             continueOffline->self = Align::Stretch;
             body->add(std::move(continueOffline));
-            body->add(centeredText("p", "Single-player only. Multiplayer, friends, and other online account features are disabled.", font(12, kMuted), 12 * 1.5f));
+            body->add(centeredText("p", "Offline-mode servers are available. Friends, Realms, and Microsoft account features require a signed-in account.", font(12, kMuted), 12 * 1.5f));
             if (!ui.offlineError_.empty()) body->add(centeredText("div.offline-error", ui.offlineError_, font(12.5f, kRed), 12.5f * 1.45f));
         }
         if (const json& error = at(auth, "error"); !error.empty()) {

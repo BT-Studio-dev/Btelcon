@@ -185,44 +185,26 @@ int selfTestMods(const std::wstring& dir) {
     query.gameVersion = "26.4";
     const auto page = modrinth.search(query);
     if (!page || page->hits.empty()) return finish(false, page ? "the search found nothing for 26.4" : "the search: " + page.error.message);
-    std::vector<std::string> urls;
-    for (const ModHit& hit : page->hits) urls.push_back(hit.iconUrl);
-    int pictures = 0;
-    for (const std::string& icon : modrinth.icons(urls)) pictures += icon.empty() ? 0 : 1;
-    const std::atomic<bool> cancel{false};
-    std::string last, refused;
-    int blocked = 0;
-    // The optimization mods of the page (Sodium and the like) are marked in the search, and the check that asks Modrinth about the project refuses the first of them too.
+    std::vector<std::string> urls, fallbackUrls;
     for (const ModHit& hit : page->hits) {
-        if (!hit.blocked) continue;
-        ++blocked;
-        if (!refused.empty()) continue;
-        const auto verdict = modrinth.vetProject(hit.projectId);
-        if (!verdict) return finish(false, hit.title + ": the check: " + verdict.error.message);
-        if (!verdict->blocked) return finish(false, hit.title + " is marked as an optimization mod in the search but the check let it through");
-        refused = hit.title;
+        urls.push_back(hit.iconUrl);
+        fallbackUrls.push_back(hit.fallbackIconUrl);
     }
+    int pictures = 0;
+    for (const std::string& icon : modrinth.icons(urls, fallbackUrls)) pictures += icon.empty() ? 0 : 1;
+    const std::atomic<bool> cancel{false};
+    std::string last;
+    // Optimization and dependency-related projects are valid Modrinth results too: try the first page in order.
     for (const ModHit& hit : page->hits) {
-        if (hit.blocked) continue;
-        const auto project = modrinth.vetProject(hit.projectId);
-        if (!project || project->blocked) {
-            last = hit.title + ": " + (project ? project->reason : project.error.message);
-            continue;
-        }
         const auto file = modrinth.chooseFile(hit.projectId, "26.4", "");
         if (!file) {
             last = hit.title + ": " + file.error.message;
             continue;
         }
-        const auto needs = modrinth.vetDependencies(*file, hit.title);
-        if (!needs || needs->blocked) {
-            last = hit.title + ": " + (needs ? needs->reason : needs.error.message);
-            continue;
-        }
         const auto done = modrinth.install(*file, hit.title, out / "mods", cancel);
         if (!done) return finish(false, hit.title + ": " + done.error.message);
-        return finish(true, std::to_string(page->hits.size()) + " mods of " + std::to_string(page->total) + ", " + std::to_string(pictures) + " pictures, " + std::to_string(blocked) + " optimization mods marked" +
-                                (refused.empty() ? std::string() : " (" + refused + " refused by the check)") + ", installed " + hit.title + " " + done->versionNumber + " as " + done->file);
+        return finish(true, std::to_string(page->hits.size()) + " mods of " + std::to_string(page->total) + ", " + std::to_string(pictures) + " pictures, installed " +
+                                hit.title + " " + done->versionNumber + " as " + done->file);
     }
     return finish(false, "no mod of the first page had a .jar for 26.4 (" + last + ")");
 }

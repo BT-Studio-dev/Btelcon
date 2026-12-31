@@ -21,15 +21,8 @@ export interface Account {
   hasProfile: boolean;
   /** The player's head as a data: address (a small PNG); empty when there is no skin to show. */
   avatar: string;
-  /** True for the launcher's local single-player profile; it has no Microsoft token or ownership check. */
+  /** True for the launcher's local profile; it has no Microsoft token or ownership check and can use offline-mode servers. */
   offline?: boolean;
-}
-
-/** A file in the mods folder that is an optimization mod (or needs one): Falcon does not support those, whoever put them there. */
-export interface BlockedMod {
-  file: string;
-  name: string;
-  reason: string;
 }
 
 export interface InstalledMod {
@@ -49,9 +42,6 @@ export interface ModHit {
   icon: string;
   downloads: number;
   categories: string[];
-  /** An optimization mod (Sodium and the like) or one that needs one: not compatible with Falcon, never will be, so it is not installed. */
-  blocked?: boolean;
-  blockedReason?: string;
 }
 
 export interface ModSearchResult {
@@ -119,8 +109,8 @@ export interface LauncherState {
     version: string;
     data: boolean;
   };
-  settings: { keepOpen: boolean; autoUpdate: boolean };
-  mods: { dir: string; gameVersion: string; installed: Record<string, InstalledMod>; busy: Record<string, string>; blocked: BlockedMod[] };
+  settings: { keepOpen: boolean; autoUpdate: boolean; darkTheme: boolean };
+  mods: { dir: string; gameVersion: string; installed: Record<string, InstalledMod>; busy: Record<string, string> };
   shaders: { dir: string; gameVersion: string; installed: Record<string, ShaderPackInfo>; busy: Record<string, string>; enabled: string };
 }
 

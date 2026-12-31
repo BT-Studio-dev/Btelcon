@@ -33,7 +33,7 @@ function Nav() {
           <a className="nav-gh" href={REPO} target="_blank" rel="noreferrer" aria-label="Falcon on GitHub">
             <GitHub />
           </a>
-          <a className="btn btn-primary btn-sm" href={downloadUrl(win.file)} download>
+          <a className="btn btn-primary btn-sm" href={downloadUrl(win.file, win.url)} download={win.url ? undefined : true}>
             <Download />
             Download
           </a>
@@ -74,7 +74,7 @@ function Footer() {
             <img src="/falcon.png" alt="" width="24" height="24" />
             <span>Falcon</span>
           </a>
-          <p>A Minecraft: Java Edition 26.4 client for {platforms.join(' and ')}, rebuilt in C++, with its source on GitHub.</p>
+          <p>A Minecraft: Java Edition 26.4 client for {platforms.join(', ')}, rebuilt in C++, with its source on GitHub.</p>
           <p className="mono dim">
             v{VERSION} · {LICENSE}
           </p>

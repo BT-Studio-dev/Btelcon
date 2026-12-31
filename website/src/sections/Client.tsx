@@ -43,7 +43,7 @@ export function Client() {
           </li>
         ))}
       </ol>
-      <p className="note">The screens, the font and the sounds come from the copy of the game on your PC. What is on this page is Falcon’s own picture of it.</p>
+      <p className="note">The screens, the font and the sounds come from the copy of the game on your device. What is on this page is Falcon’s own picture of it.</p>
     </Section>
   );
 }

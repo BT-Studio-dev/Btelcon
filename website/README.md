@@ -13,8 +13,8 @@ vercel deploy --prod --scope pygaps-devs-projects
 
 - `src/data.ts`: every number and sentence the page states (the benchmark figures, the caveats, the download files, the FAQ). The figures are those of
   `docs/vs-vanilla.md`, `docs/benchmarks/vs-vanilla.json` and `docs/performance.md`; change them together, and say what was and was not measured. There is no
-  frame-rate comparison with vanilla, and the page says so. The download names and sizes are those of the latest GitHub release (`releases/latest/download/...`),
-  so a new release means checking them here.
+  frame-rate comparison with vanilla, and the page says so. Desktop download names and sizes come from the beta release; Windows and Android
+  link to existing workflow artifact pages, whose ZIPs contain the executables/APKs, so a new build means checking those links here.
 - `src/App.tsx`: navigation, the measured strip, the page order, the footer and the reveal-on-scroll observer.
 - `src/Hero.tsx`: the layered hero — the valley screenshot with pointer parallax, the game window over it, and the canvas of square flakes (off for
   `prefers-reduced-motion`).

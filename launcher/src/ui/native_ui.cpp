@@ -25,6 +25,8 @@ void NativeUi::receive(const std::string& message) {
     if (m.value("event", "") == "state" && m.contains("state")) {
         const std::string before = state_.is_object() ? state_.value("phase", "") : "";
         state_ = m["state"];
+        const bool dark = state_.contains("settings") && state_["settings"].is_object() && state_["settings"].value("darkTheme", false);
+        setTheme(dark);
         const std::string phase = state_.value("phase", "");
         // Signing out (or in again) starts from the home page.
         if (phase != before && (phase == "signin" || phase == "setup")) page_ = "home", accountOpen_ = false;

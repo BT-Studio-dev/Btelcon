@@ -159,7 +159,7 @@ with stb_vorbis and played through a small software mixer on a miniaudio output 
 | Option                  | Description                                                    |
 | ----------------------- | -------------------------------------------------------------- |
 | `--assets <dir>`        | Unpacked game assets (folder containing `minecraft/`)          |
-| `--offline`             | Local single-player profile: no Microsoft token or ownership check; multiplayer and `--connect` are disabled |
+| `--offline`             | Local profile: no Microsoft token or ownership check; local worlds and offline-mode servers are available, Microsoft account services are not |
 | `--size <W>x<H>`        | Initial window size (default `854x480`, the game's default)    |
 | `--capture <file.png>`  | Save one frame as a PNG and exit (used to check rendering)     |
 | `--capture-after <s>`   | Seconds to run before capturing (default `4`; fade-in is 2 s)  |

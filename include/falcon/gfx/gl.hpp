@@ -286,6 +286,9 @@ void requestOpenGl31(bool on);
 // sets it before load().
 void requestGles(bool on);
 [[nodiscard]] bool glesMode();
+// Uploads shader source, rewriting desktop GLSL headers when the current context is OpenGL ES.
+// This is the common path for the game's own programs and for Modrinth/Iris pack programs.
+void shaderSource(GLuint shader, GLsizei count, const GLchar* const* strings, const GLint* lengths);
 
 // Resolves every entry point. Throws std::runtime_error listing any that are missing.
 void load();

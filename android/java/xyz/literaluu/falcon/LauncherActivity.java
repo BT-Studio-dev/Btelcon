@@ -1,11 +1,21 @@
 package xyz.literaluu.falcon;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -18,41 +28,56 @@ import android.widget.FrameLayout;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
+import org.json.JSONObject;
+
 /** The launcher: its page in a web view, Microsoft's sign-in page in another, and the native side that does the work (native/launcher_jni.cpp). */
 public final class LauncherActivity extends Activity {
-    static {
-        System.loadLibrary("falcon_launcher");
-    }
-
+    // Load onCreate rather than in a static initializer: GameActivity calls dataDirectory in its
+    // own process and must not initialize the launcher's native library just to select folders.
     private native void nativeStart(byte[] home, byte[] roots);
     private native byte[] nativeMessage(byte[] message);
     private native void nativeSignInDone(byte[] url, byte[] error);
 
+    private static final String DOWNLOAD_CHANNEL = "falcon_downloads";
+    private static final int DOWNLOAD_NOTIFICATION = 41;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 42;
+    private static final String DATA_DIR_ENV = "FALCON_DATA_DIR";
+    private static final String GAME_DIR_ENV = "FALCON_GAME_DIR";
+    private static final String LEGACY_DATA_DIR = ".local/share/Falcon";
+    private static final String LEGACY_GAME_DIR = ".minecraft";
+
     private FrameLayout root;
     private WebView page;
     private WebView signIn;
+    private boolean darkTheme;
+    private boolean downloadActive;
+    private String downloadLabel = "";
+    private long downloadDone;
+    private long downloadTotal;
+    private boolean notificationPermissionRequested;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        getWindow().setStatusBarColor(0xfff7f4f5);
-        getWindow().setNavigationBarColor(0xfff7f4f5);
-        int systemUi = getWindow().getDecorView().getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) systemUi |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        getWindow().getDecorView().setSystemUiVisibility(systemUi);
+        System.loadLibrary("falcon_launcher");
+        darkTheme = getPreferences(MODE_PRIVATE).getBoolean("darkTheme", false);
+        applyTheme(darkTheme);
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xfff7f4f5);
+        root.setBackgroundColor(themeBackground());
         setContentView(root);
         try {
+            dataDirectory(this);
             nativeStart(utf8(getFilesDir().getAbsolutePath()), utf8(roots(this).getAbsolutePath()));
+            if (getIntent().getBooleanExtra("cancelLaunch", false)) cancelLaunch();
             page = new WebView(this);
-            page.setBackgroundColor(0xfff7f4f5);
+            page.setBackgroundColor(themeBackground());
             WebSettings settings = page.getSettings();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
             settings.setJavaScriptEnabled(true);
@@ -78,6 +103,13 @@ public final class LauncherActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.getBooleanExtra("cancelLaunch", false)) cancelLaunch();
+    }
+
     // The page was made for a desktop window: it is laid out 1000 units wide and scaled to the screen, and it finds the host under the names WebView2 gives it.
     private String launcherPage() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -98,15 +130,140 @@ public final class LauncherActivity extends Activity {
         }
     }
 
+    private int themeBackground() {
+        return darkTheme ? 0xff121014 : 0xfff7f4f5;
+    }
+
+    private void applyTheme(boolean dark) {
+        if (darkTheme != dark) {
+            darkTheme = dark;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("darkTheme", dark).apply();
+        }
+        final int background = themeBackground();
+        getWindow().setStatusBarColor(background);
+        getWindow().setNavigationBarColor(background);
+        int systemUi = getWindow().getDecorView().getSystemUiVisibility();
+        if (dark) {
+            systemUi &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            systemUi &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        } else {
+            systemUi |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) systemUi |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(systemUi);
+        if (root != null) root.setBackgroundColor(background);
+        if (page != null) page.setBackgroundColor(background);
+        if (signIn != null) signIn.setBackgroundColor(background);
+    }
+
+    private void updateFromMessage(String text) {
+        try {
+            JSONObject message = new JSONObject(text);
+            if (!"state".equals(message.optString("event"))) return;
+            JSONObject state = message.optJSONObject("state");
+            if (state == null) return;
+            JSONObject settings = state.optJSONObject("settings");
+            if (settings != null && settings.has("darkTheme")) applyTheme(settings.optBoolean("darkTheme", darkTheme));
+            updateDownloadNotification(state.optJSONObject("game"));
+        } catch (Exception ignored) {
+            // A malformed bridge message must not interrupt the launcher or its downloads.
+        }
+    }
+
+    private static boolean isDownloadPhase(String phase) {
+        return "version".equals(phase) || "client".equals(phase) || "extract".equals(phase)
+                || "assets".equals(phase) || "tables".equals(phase);
+    }
+
+    private void updateDownloadNotification(JSONObject game) {
+        if (game == null) return;
+        String phase = game.optString("phase", "");
+        downloadActive = "working".equals(game.optString("status", "")) && isDownloadPhase(phase);
+        if (!downloadActive) {
+            dismissDownloadNotification();
+            return;
+        }
+        downloadLabel = game.optString("label", "Downloading game files");
+        downloadDone = game.optLong("done", 0);
+        downloadTotal = game.optLong("total", 0);
+        showDownloadNotification();
+    }
+
+    private void showDownloadNotification() {
+        if (!downloadActive) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (!notificationPermissionRequested) {
+                notificationPermissionRequested = true;
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_REQUEST);
+            }
+            return;
+        }
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        manager.createNotificationChannel(new NotificationChannel(DOWNLOAD_CHANNEL, "Falcon downloads", NotificationManager.IMPORTANCE_LOW));
+        Intent open = new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openIntent = PendingIntent.getActivity(this, 1, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent cancel = new Intent(this, LauncherActivity.class).putExtra("cancelLaunch", true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent cancelIntent = PendingIntent.getActivity(this, 2, cancel,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        boolean indeterminate = downloadTotal <= 0;
+        int progress = indeterminate ? 0 : (int) Math.min(100, downloadDone * 100.0 / downloadTotal);
+        Notification notification = new Notification.Builder(this, DOWNLOAD_CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Falcon download")
+                .setContentText(downloadLabel)
+                .setStyle(new Notification.BigTextStyle().bigText(downloadLabel))
+                .setProgress(100, progress, indeterminate)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(openIntent)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
+                .build();
+        manager.notify(DOWNLOAD_NOTIFICATION, notification);
+    }
+
+    private void dismissDownloadNotification() {
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) manager.cancel(DOWNLOAD_NOTIFICATION);
+    }
+
+    private void cancelLaunch() {
+        downloadActive = false;
+        dismissDownloadNotification();
+        nativeMessage(utf8("{\"id\":0,\"method\":\"cancelLaunch\"}"));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NOTIFICATION_PERMISSION_REQUEST && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) showDownloadNotification();
+    }
+
     // ---- called by the native side, from any thread ----
 
     void emit(byte[] json) {
         String text = new String(json, StandardCharsets.UTF_8);
-        runOnUiThread(() -> answer(text));
+        runOnUiThread(() -> {
+            updateFromMessage(text);
+            answer(text);
+        });
     }
 
     void quit(byte[] unused) {
-        runOnUiThread(this::finish);
+        runOnUiThread(() -> {
+            downloadActive = false;
+            dismissDownloadNotification();
+            finish();
+        });
+    }
+
+    void openFolder(byte[] path) {
+        String folder = new String(path, StandardCharsets.UTF_8);
+        runOnUiThread(() -> startActivity(new Intent(this, FolderActivity.class).putExtra("path", folder)));
     }
 
     void openUrl(byte[] url) {
@@ -125,7 +282,7 @@ public final class LauncherActivity extends Activity {
         runOnUiThread(() -> {
             closeSignIn();
             signIn = new WebView(this);
-            signIn.setBackgroundColor(0xfff7f4f5);
+            signIn.setBackgroundColor(themeBackground());
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) signIn.getSettings().setForceDark(WebSettings.FORCE_DARK_OFF);
             signIn.getSettings().setJavaScriptEnabled(true);
             signIn.getSettings().setDomStorageEnabled(true);
@@ -181,7 +338,159 @@ public final class LauncherActivity extends Activity {
             closeSignIn();
             nativeSignInDone(utf8(""), utf8("cancelled"));
         } else {
+            cancelLaunch();
             super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isFinishing()) dismissDownloadNotification();
+        super.onDestroy();
+    }
+
+    /**
+     * Select the app-private launcher data and client game folders before either native process starts.
+     * Older builds kept launcher data in files/.local/share/Falcon and the client in files/.minecraft.
+     * Move each tree to its new place without overwriting a conflicting destination. A failed merge
+     * leaves the old tree in place and selects it explicitly, rather than silently stranding its data.
+     */
+    static File dataDirectory(Activity activity) {
+        File files = activity.getFilesDir();
+        File target = new File(files, "Falcon");
+        File legacy = new File(files, LEGACY_DATA_DIR);
+        File selected = target;
+        if (legacy.exists() && !legacy.isDirectory()) {
+            Log.w("Falcon", "The legacy data path is not a folder; it was left untouched");
+        } else if (legacy.exists() && !legacy.getAbsoluteFile().equals(target.getAbsoluteFile()) && !migrateFolder(legacy, target, files)) {
+            // A destination can exist after a failed merge. Use the complete legacy folder, not that
+            // partial destination, whenever the old data is still available.
+            Log.w("Falcon", "The data folder could not be migrated completely; legacy data was kept");
+            if (legacy.isDirectory()) selected = legacy;
+        }
+        if (!selected.isDirectory() && !selected.mkdirs() && !selected.isDirectory()) {
+            if (legacy.isDirectory()) selected = legacy;
+            else Log.w("Falcon", "The app-private data folder could not be created");
+        }
+        try {
+            Os.setenv(DATA_DIR_ENV, selected.getAbsolutePath(), true);
+        } catch (ErrnoException e) {
+            // dirs.cpp also has the files/Falcon fallback when HOME is supplied by the JNI entry point.
+            Log.w("Falcon", "Could not set the native data directory", e);
+        }
+        gameDirectory(activity, selected);
+        return selected;
+    }
+
+    /** Select the client's options/saves folder. This is separate from the versioned download folder. */
+    private static void gameDirectory(Activity activity, File data) {
+        File files = activity.getFilesDir();
+        File target = new File(data, "game");
+        File legacy = new File(files, LEGACY_GAME_DIR);
+        File selected = target;
+        if (legacy.exists() && !legacy.isDirectory()) {
+            Log.w("Falcon", "The legacy game path is not a folder; it was left untouched");
+        } else if (legacy.exists() && !legacy.getAbsoluteFile().equals(target.getAbsoluteFile()) && !migrateFolder(legacy, target, files)) {
+            Log.w("Falcon", "The game folder could not be migrated completely; legacy game data was kept");
+            if (legacy.isDirectory()) selected = legacy;
+        }
+        if (!selected.isDirectory() && !selected.mkdirs() && !selected.isDirectory()) {
+            if (legacy.isDirectory()) selected = legacy;
+            else Log.w("Falcon", "The app-private game folder could not be created");
+        }
+        try {
+            Os.setenv(GAME_DIR_ENV, selected.getAbsolutePath(), true);
+        } catch (ErrnoException e) {
+            Log.w("Falcon", "Could not set the native game directory", e);
+        }
+    }
+
+    private static boolean migrateFolder(File source, File target, File files) {
+        if (!source.exists() || source.getAbsoluteFile().equals(target.getAbsoluteFile())) return true;
+        if (!source.isDirectory()) return false;
+        if (!target.exists() && source.renameTo(target)) return true;
+        if (!target.isDirectory() && !target.mkdirs() && !target.isDirectory()) return false;
+        // Do not delete the source unless every entry is present or a destination conflict was
+        // found. Once the merge is complete, rename the old folder aside as a backup. Recursive
+        // deletion could leave a partially deleted legacy folder if one file could not be removed.
+        if (!mergeData(source, target)) return false;
+        return preserveMigratedLegacy(files, source);
+    }
+
+    private static boolean preserveMigratedLegacy(File files, File legacy) {
+        String name = legacy.getName().isEmpty() ? "Falcon" : legacy.getName();
+        File backup = new File(files, name + ".migrated-backup");
+        for (int suffix = 1; backup.exists(); ++suffix) {
+            backup = new File(files, name + ".migrated-backup-" + suffix);
+        }
+        // A rename within the app-private files directory is atomic on the filesystems Android uses.
+        // If it fails, the legacy folder remains in place and the caller selects it.
+        return legacy.renameTo(backup);
+    }
+
+    private static boolean mergeData(File source, File destination) {
+        File[] children = source.listFiles();
+        if (children == null) return false;
+        boolean complete = true;
+        for (File child : children) {
+            File out = new File(destination, child.getName());
+            if (child.isDirectory()) {
+                if (out.exists() && !out.isDirectory()) {
+                    complete = false;
+                    continue;
+                }
+                if (!out.isDirectory() && !out.mkdirs() && !out.isDirectory()) {
+                    complete = false;
+                    continue;
+                }
+                if (!mergeData(child, out)) complete = false;
+            } else if (child.isFile()) {
+                if (out.exists()) {
+                    if (!out.isFile() || !sameContent(child, out)) complete = false;
+                } else if (!copyFile(child, out)) {
+                    complete = false;
+                }
+            }
+        }
+        return complete;
+    }
+
+    private static boolean copyFile(File source, File destination) {
+        File parent = destination.getParentFile();
+        if (parent == null) return false;
+        File temporary;
+        try {
+            temporary = File.createTempFile("falcon-migration-", ".tmp", parent);
+        } catch (IOException e) {
+            return false;
+        }
+        boolean copied = false;
+        try (FileInputStream in = new FileInputStream(source); FileOutputStream out = new FileOutputStream(temporary)) {
+            copy(in, out);
+            copied = true;
+        } catch (IOException e) {
+            copied = false;
+        }
+        if (copied && temporary.renameTo(destination)) {
+            destination.setLastModified(source.lastModified());
+            return true;
+        }
+        temporary.delete();
+        return false;
+    }
+
+    private static boolean sameContent(File first, File second) {
+        if (first.length() != second.length()) return false;
+        try (FileInputStream a = new FileInputStream(first); FileInputStream b = new FileInputStream(second)) {
+            byte[] left = new byte[65536], right = new byte[65536];
+            for (;;) {
+                int an = a.read(left), bn = b.read(right);
+                if (an != bn) return false;
+                if (an < 0) return true;
+                for (int i = 0; i < an; ++i) if (left[i] != right[i]) return false;
+            }
+        } catch (IOException e) {
+            return false;
         }
     }
 

@@ -1,6 +1,5 @@
 #include "mods.hpp"
 
-#include "falcon/mods/mod_info.hpp"
 #include "avatar.hpp"  // base64
 #include "sha1.hpp"
 #include "util.hpp"
@@ -61,6 +60,40 @@ std::string stringOf(const json& object, const char* key) {
     return object.is_object() && object.contains(key) && object[key].is_string() ? object[key].get<std::string>() : std::string();
 }
 
+// Keep the uploaded artwork rather than the CDN's resized/transformed copy when Modrinth provides both.
+std::string iconOf(const json& project) {
+    const std::string raw = stringOf(project, "raw_icon_url");
+    if (!raw.empty() && Modrinth::isModrinthFileUrl(raw)) return raw;
+    return stringOf(project, "icon_url");
+}
+
+// Search hits do not carry raw_icon_url. Fetch their project metadata in one batch and prefer
+// the uploaded artwork; a failed lookup simply leaves the ordinary icon_url in place.
+template <class Hit>
+void preferRawIcons(HttpClient& http, const std::string& apiBase, std::vector<Hit>& hits) {
+    json ids = json::array();
+    for (const Hit& hit : hits) {
+        if (Modrinth::isProjectId(hit.projectId)) ids.push_back(hit.projectId);
+    }
+    if (ids.empty()) return;
+    const std::string url = apiBase + "/v2/projects?" + formEncode({{"ids", ids.dump()}});
+    const HttpResponse response = http.get(url, {{"Accept", "application/json"}});
+    if (!response.ok()) return;
+    const auto projects = Modrinth::parseProjects(response.body);
+    if (!projects) return;
+    std::unordered_map<std::string, std::string> raw;
+    for (const ModProject& project : *projects) {
+        if (!project.rawIconUrl.empty() && Modrinth::isModrinthFileUrl(project.rawIconUrl)) raw[project.id] = project.rawIconUrl;
+    }
+    for (Hit& hit : hits) {
+        const auto found = raw.find(hit.projectId);
+        if (found == raw.end()) continue;
+        // Keep the ordinary address as a download fallback as well as a parse-time fallback.
+        if (hit.fallbackIconUrl.empty() && hit.iconUrl != found->second) hit.fallbackIconUrl = hit.iconUrl;
+        hit.iconUrl = found->second;
+    }
+}
+
 }  // namespace
 
 Modrinth::Modrinth(HttpClient& http, std::string apiBase) : http_(http), apiBase_(std::move(apiBase)) {
@@ -112,6 +145,7 @@ std::string Modrinth::imageMime(std::string_view b) {
     if (starts("\x89PNG\r\n\x1a\n")) return "image/png";
     if (starts("\xFF\xD8\xFF")) return "image/jpeg";
     if (starts("GIF87a") || starts("GIF89a")) return "image/gif";
+    if (starts("BM")) return "image/bmp";
     if (b.size() >= 12 && b.compare(0, 4, "RIFF") == 0 && b.compare(8, 4, "WEBP") == 0) return "image/webp";
     // An SVG shown in an <img> runs no script; it is told by its first bytes.
     std::string_view head = b.substr(0, 1024);
@@ -153,7 +187,9 @@ Result<ModSearchPage> Modrinth::parseSearch(const std::string& text) {
         h.slug = stringOf(hit, "slug");
         h.description = stringOf(hit, "description");
         h.author = stringOf(hit, "author");
-        h.iconUrl = stringOf(hit, "icon_url");
+        h.iconUrl = iconOf(hit);
+        h.fallbackIconUrl = stringOf(hit, "icon_url");
+        if (h.fallbackIconUrl == h.iconUrl) h.fallbackIconUrl.clear();
         if (hit.contains("downloads") && hit["downloads"].is_number_integer()) h.downloads = hit["downloads"].get<std::int64_t>();
         const char* categoryKey = hit.contains("display_categories") && hit["display_categories"].is_array() ? "display_categories" : "categories";
         if (hit.contains(categoryKey) && hit[categoryKey].is_array()) {
@@ -161,11 +197,6 @@ Result<ModSearchPage> Modrinth::parseSearch(const std::string& text) {
                 if (c.is_string() && h.categories.size() < 8) h.categories.push_back(c.get<std::string>());
             }
         }
-        // (judged on every category it has, not only the few it shows)
-        std::vector<std::string> allCategories = categoriesOf(hit);
-        const falcon::OptimizationVerdict verdict = falcon::judgeOptimization(h.slug.empty() ? h.projectId : h.slug, h.title, allCategories, {});
-        h.blocked = verdict.blocked;
-        h.blockedReason = verdict.reason;
         page.hits.push_back(std::move(h));
     }
     page.offset = j.value("offset", 0);
@@ -222,6 +253,8 @@ Result<std::vector<ModProject>> Modrinth::parseProjects(const std::string& text)
         project.id = stringOf(p, "id");
         project.slug = stringOf(p, "slug");
         project.title = stringOf(p, "title");
+        project.iconUrl = stringOf(p, "icon_url");
+        project.rawIconUrl = stringOf(p, "raw_icon_url");
         project.categories = categoriesOf(p);
         out.push_back(std::move(project));
     };
@@ -240,13 +273,17 @@ Result<std::vector<ModProject>> Modrinth::parseProjects(const std::string& text)
 Result<ModSearchPage> Modrinth::search(const ModQuery& query) {
     const HttpResponse r = http_.get(searchUrl(query), {{"Accept", "application/json"}});
     if (!r.ok()) return httpFailure<ModSearchPage>(r, "the search");
-    return parseSearch(r.body);
+    auto page = parseSearch(r.body);
+    if (page) preferRawIcons(http_, apiBase_, page->hits);
+    return page;
 }
 
 Result<ShaderSearchPage> Modrinth::searchShaders(const ShaderQuery& query) {
     const HttpResponse r = http_.get(searchShadersUrl(query), {{"Accept", "application/json"}});
     if (!r.ok()) return httpFailure<ShaderSearchPage>(r, "the shader search");
-    return parseShaderSearch(r.body);
+    auto page = parseShaderSearch(r.body);
+    if (page) preferRawIcons(http_, apiBase_, page->hits);
+    return page;
 }
 
 std::string Modrinth::searchShadersUrl(const ShaderQuery& q) const {
@@ -273,7 +310,9 @@ Result<ShaderSearchPage> Modrinth::parseShaderSearch(const std::string& text) {
         h.slug = stringOf(hit, "slug");
         h.description = stringOf(hit, "description");
         h.author = stringOf(hit, "author");
-        h.iconUrl = stringOf(hit, "icon_url");
+        h.iconUrl = iconOf(hit);
+        h.fallbackIconUrl = stringOf(hit, "icon_url");
+        if (h.fallbackIconUrl == h.iconUrl) h.fallbackIconUrl.clear();
         if (hit.contains("downloads") && hit["downloads"].is_number_integer()) h.downloads = hit["downloads"].get<std::int64_t>();
         const char* categoryKey = hit.contains("display_categories") && hit["display_categories"].is_array() ? "display_categories" : "categories";
         if (hit.contains(categoryKey) && hit[categoryKey].is_array()) {
@@ -289,29 +328,36 @@ Result<ShaderSearchPage> Modrinth::parseShaderSearch(const std::string& text) {
     return Result<ShaderSearchPage>::success(std::move(page));
 }
 
-std::vector<std::string> Modrinth::icons(const std::vector<std::string>& urls) {
+std::vector<std::string> Modrinth::icons(const std::vector<std::string>& urls, const std::vector<std::string>& fallbackUrls) {
     std::vector<std::string> out(urls.size());
     std::atomic<std::size_t> next{0};
     const auto work = [&] {
         for (std::size_t i = next++; i < urls.size(); i = next++) {
-            const std::string& url = urls[i];
-            if (!isModrinthFileUrl(url)) continue;
-            {
-                std::lock_guard<std::mutex> lock(iconMutex_);
-                const auto found = iconCache_.find(url);
-                if (found != iconCache_.end()) {
-                    out[i] = found->second;
-                    continue;
+            // Try the preferred address first. A failed request, an oversized body, or bytes that are not a supported
+            // picture all fall through to the ordinary Modrinth address at the same index.
+            const auto fetch = [&](const std::string& url) {
+                if (!isModrinthFileUrl(url)) return false;
+                {
+                    std::lock_guard<std::mutex> lock(iconMutex_);
+                    const auto found = iconCache_.find(url);
+                    if (found != iconCache_.end()) {
+                        out[i] = found->second;
+                        return true;
+                    }
                 }
-            }
-            const HttpResponse r = http_.get(url, {{"Accept", "image/*"}});
-            if (!r.ok() || r.body.empty() || r.body.size() > kMaxIconBytes) continue;
-            const std::string mime = imageMime(r.body);
-            if (mime.empty()) continue;
-            out[i] = "data:" + mime + ";base64," + base64(r.body);
-            std::lock_guard<std::mutex> lock(iconMutex_);
-            if (iconCache_.size() >= 400) iconCache_.clear();
-            iconCache_[url] = out[i];
+                const HttpResponse r = http_.get(url, {{"Accept", "image/*"}});
+                if (!r.ok() || r.body.empty() || r.body.size() > kMaxIconBytes) return false;
+                const std::string mime = imageMime(r.body);
+                if (mime.empty()) return false;
+                const std::string encoded = "data:" + mime + ";base64," + base64(r.body);
+                std::lock_guard<std::mutex> lock(iconMutex_);
+                if (iconCache_.size() >= 400) iconCache_.clear();
+                iconCache_[url] = encoded;
+                out[i] = encoded;
+                return true;
+            };
+            if (fetch(urls[i])) continue;
+            if (i < fallbackUrls.size() && fallbackUrls[i] != urls[i]) (void)fetch(fallbackUrls[i]);
         }
     };
     const std::size_t threads = std::min<std::size_t>(6, urls.size());
@@ -327,40 +373,6 @@ Result<ModFile> Modrinth::chooseFile(const std::string& projectId, const std::st
     const HttpResponse r = http_.get(versionsUrl(projectId, gameVersion, loader), {{"Accept", "application/json"}});
     if (!r.ok()) return httpFailure<ModFile>(r, "the versions of the mod");
     return pickFile(r.body, projectId, extension);
-}
-
-Result<falcon::OptimizationVerdict> Modrinth::vetProject(const std::string& projectId) {
-    using R = Result<falcon::OptimizationVerdict>;
-    if (!isProjectId(projectId)) return R::fail("bad_project", "That is not a Modrinth project.");
-    const HttpResponse r = http_.get(apiBase_ + "/v2/project/" + projectId, {{"Accept", "application/json"}});
-    if (!r.ok()) return httpFailure<falcon::OptimizationVerdict>(r, "the mod's page");
-    const auto projects = parseProjects(r.body);
-    if (!projects || projects->empty()) return R::fail("bad_reply", "Modrinth's answer was not a mod.");
-    const ModProject& project = projects->front();
-    return R::success(falcon::judgeOptimization(project.slug.empty() ? projectId : project.slug, project.title, project.categories, {}));
-}
-
-Result<falcon::OptimizationVerdict> Modrinth::vetDependencies(const ModFile& file, const std::string& title) {
-    using R = Result<falcon::OptimizationVerdict>;
-    if (file.requiredProjects.empty()) return R::success(falcon::OptimizationVerdict{});
-    std::vector<std::string> ids;
-    for (const std::string& id : file.requiredProjects) {
-        if (isProjectId(id) && ids.size() < 20) ids.push_back(id);
-    }
-    const HttpResponse r = http_.get(apiBase_ + "/v2/projects?" + formEncode({{"ids", json(ids).dump()}}), {{"Accept", "application/json"}});
-    if (!r.ok()) return httpFailure<falcon::OptimizationVerdict>(r, "what the mod needs");
-    const auto projects = parseProjects(r.body);
-    if (!projects) return R::fail(projects.error.code, projects.error.message);
-    for (const ModProject& needed : *projects) {
-        const falcon::OptimizationVerdict inner = falcon::judgeOptimization(needed.slug.empty() ? needed.id : needed.slug, needed.title, needed.categories, {});
-        if (!inner.blocked) continue;
-        falcon::OptimizationVerdict verdict;
-        verdict.blocked = true;
-        verdict.reason = (title.empty() ? std::string("This mod") : title) + " needs " + (needed.title.empty() ? needed.slug : needed.title) +
-                         ", an optimization mod. Optimization mods are not compatible with Falcon and never will be.";
-        return R::success(std::move(verdict));
-    }
-    return R::success(falcon::OptimizationVerdict{});
 }
 
 Result<InstalledMod> Modrinth::install(const ModFile& file, const std::string& title, const fs::path& modsDir, const std::atomic<bool>& cancel) {
@@ -392,16 +404,6 @@ Result<InstalledMod> Modrinth::install(const ModFile& file, const std::string& t
     if (sha1FileHex(temporary) != file.sha1) {
         discard();
         return R::fail("hash_mismatch", "The download does not match Modrinth's checksum, so it was not installed.");
-    }
-    // The jar says what it is: an optimization mod under another name, or one that needs one, is not kept (a jar that says nothing of the kind, a library, is).
-    if (const auto mod = falcon::readModJar(temporary)) {
-        std::vector<std::string> needs;
-        for (const std::string& dependency : mod->depends) needs.push_back(dependency.substr(0, dependency.find(' ')));
-        const falcon::OptimizationVerdict verdict = falcon::judgeOptimization(mod->id, mod->name.empty() ? title : mod->name, {}, needs);
-        if (verdict.blocked) {
-            discard();
-            return R::fail("optimization_mod", verdict.reason);
-        }
     }
     const fs::path target = modsDir / name;
     fs::remove(target, ec);  // (an update of the same file, or the same mod again)

@@ -322,7 +322,7 @@ GameSession::GameSession(ScreenServices& services, const ResourceManager& resour
             });
         }
     }
-    if (!services.playerUuid.empty()) {  // the account's own skin (what anyone sees of an account is public)
+    if (!services.playerUuid.empty() && !services.offline) {  // a Microsoft account's own skin; an offline UUID is local, not a Mojang profile
         localSkins_ = std::make_unique<net::SkinFetcher>();
         localSkins_->requestProfile(services.playerUuid);
     }

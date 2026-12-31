@@ -78,7 +78,8 @@ struct ScreenServices {
     std::shared_ptr<wasm::ModHost> wasmMods;
     // A plain text file of the resources ("minecraft:texts/end.txt"), empty when it is not there: the end credits read it.
     std::function<std::string(const std::string&)> assetText;
-    // A local single-player profile made by the launcher: multiplayer and account-dependent online services stay off.
+    // A local profile made by the launcher: it has no Microsoft token or ownership check. Offline-mode servers are allowed;
+    // account-dependent online services stay off.
     bool offline = false;
 };
 

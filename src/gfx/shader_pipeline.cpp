@@ -35,6 +35,11 @@ constexpr gl::GLenum kDepthStencilFormat = 0x88F0;   // GL_DEPTH24_STENCIL8
 constexpr gl::GLenum kDepthStencil = 0x84F9;         // GL_DEPTH_STENCIL
 constexpr gl::GLenum kUnsignedInt248 = 0x84FA;       // GL_UNSIGNED_INT_24_8
 constexpr gl::GLenum kDepthStencilAttachment = 0x821A;
+// OpenGL ES 3.0's core depth texture format. Some ES drivers do not make
+// RG16F color-renderable without an extension, so native packs do not need it.
+constexpr gl::GLenum kDepthComponent24 = 0x81A6;     // GL_DEPTH_COMPONENT24
+constexpr gl::GLenum kDepthComponent = 0x1902;       // GL_DEPTH_COMPONENT
+constexpr gl::GLenum kDepthAttachment = 0x8D00;      // GL_DEPTH_ATTACHMENT
 constexpr gl::GLenum kClampToEdge = 0x812F;
 constexpr gl::GLenum kLinear = 0x2601;
 constexpr gl::GLenum kNearest = 0x2600;
@@ -143,7 +148,7 @@ std::string programLog(gl::GLuint program) {
 gl::GLuint compileShader(gl::GLenum type, const std::string& source, std::string& error) {
     const gl::GLuint shader = gl::CreateShader(type);
     const char* text = source.c_str();
-    gl::ShaderSource(shader, 1, &text, nullptr);
+    gl::shaderSource(shader, 1, &text, nullptr);
     gl::CompileShader(shader);
     gl::GLint ok = 0;
     gl::GetShaderiv(shader, gl::COMPILE_STATUS, &ok);
@@ -313,16 +318,17 @@ bool ShaderPipeline::compilePass(Pass& pass, const std::string& vertSource, cons
     return true;
 }
 
-void ShaderPipeline::ensureTargets(int width, int height) {
-    if (width <= 0 || height <= 0) return;
+bool ShaderPipeline::ensureTargets(int width, int height) {
+    if (width <= 0 || height <= 0) return false;
 
-    // Main target (final output)
-    if (mainTarget_.fbo == 0 || mainTarget_.width != width || mainTarget_.height != height) {
+    // Main target (final output). Retry an incomplete target rather than using it for a frame.
+    if (mainTarget_.fbo == 0 || !mainTarget_.valid || mainTarget_.width != width || mainTarget_.height != height) {
         if (mainTarget_.fbo != 0) gl::DeleteFramebuffers(1, &mainTarget_.fbo);
         if (mainTarget_.colorTex != 0) gl::DeleteTextures(1, &mainTarget_.colorTex);
         if (mainTarget_.depthTex != 0) gl::DeleteTextures(1, &mainTarget_.depthTex);
         if (mainTarget_.normalTex != 0) gl::DeleteTextures(1, &mainTarget_.normalTex);
 
+        mainTarget_ = {};
         mainTarget_.width = width;
         mainTarget_.height = height;
 
@@ -339,36 +345,48 @@ void ShaderPipeline::ensureTargets(int width, int height) {
         gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<gl::GLint>(kClampToEdge));
         gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, mainTarget_.colorTex, 0);
 
-        // Depth texture
+        // Depth texture. ES uses the core depth-component format; desktop keeps
+        // the depth/stencil target used by the GBuffer path.
         gl::GenTextures(1, &mainTarget_.depthTex);
         gl::BindTexture(gl::TEXTURE_2D, mainTarget_.depthTex);
-        gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(kDepthStencilFormat), width, height, 0, kDepthStencil, kUnsignedInt248, nullptr);
+        if (gl::glesMode()) {
+            gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(kDepthComponent24), width, height, 0, kDepthComponent, gl::UNSIGNED_INT, nullptr);
+        } else {
+            gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(kDepthStencilFormat), width, height, 0, kDepthStencil, kUnsignedInt248, nullptr);
+        }
         gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(kNearest));
         gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(kNearest));
         gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<gl::GLint>(kClampToEdge));
         gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<gl::GLint>(kClampToEdge));
-        gl::FramebufferTexture2D(gl::FRAMEBUFFER, kDepthStencilAttachment, gl::TEXTURE_2D, mainTarget_.depthTex, 0);
+        gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::glesMode() ? kDepthAttachment : kDepthStencilAttachment, gl::TEXTURE_2D, mainTarget_.depthTex, 0);
 
-        // Normal texture (RG16F for world-space normals)
-        gl::GenTextures(1, &mainTarget_.normalTex);
-        gl::BindTexture(gl::TEXTURE_2D, mainTarget_.normalTex);
-        gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(kRG16F), width, height, 0, gl::RG, gl::HALF_FLOAT, nullptr);
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(kLinear));
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(kLinear));
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<gl::GLint>(kClampToEdge));
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<gl::GLint>(kClampToEdge));
-        gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT1, gl::TEXTURE_2D, mainTarget_.normalTex, 0);
+        if (!gl::glesMode()) {
+            // Normal texture (RG16F for world-space normals). A native ES pack
+            // samples only color, so do not require a floating-point attachment.
+            gl::GenTextures(1, &mainTarget_.normalTex);
+            gl::BindTexture(gl::TEXTURE_2D, mainTarget_.normalTex);
+            gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(kRG16F), width, height, 0, gl::RG, gl::HALF_FLOAT, nullptr);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(kLinear));
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(kLinear));
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<gl::GLint>(kClampToEdge));
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<gl::GLint>(kClampToEdge));
+            gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT1, gl::TEXTURE_2D, mainTarget_.normalTex, 0);
 
-        // Set draw buffers for GBuffer
-        const gl::GLenum drawBuffers[] = {gl::COLOR_ATTACHMENT0, gl::COLOR_ATTACHMENT1};
-        gl::DrawBuffers(2, drawBuffers);
-
-        if (gl::CheckFramebufferStatus(gl::FRAMEBUFFER) != gl::FRAMEBUFFER_COMPLETE) {
-            falcon::log::warn("shaders", "main GBuffer framebuffer incomplete");
+            const gl::GLenum drawBuffers[] = {gl::COLOR_ATTACHMENT0, gl::COLOR_ATTACHMENT1};
+            gl::DrawBuffers(2, drawBuffers);
+        } else {
+            const gl::GLenum drawBuffers[] = {gl::COLOR_ATTACHMENT0};
+            gl::DrawBuffers(1, drawBuffers);
         }
 
-        mainTarget_.valid = true;
+        const gl::GLenum status = gl::CheckFramebufferStatus(gl::FRAMEBUFFER);
+        mainTarget_.valid = status == gl::FRAMEBUFFER_COMPLETE;
+        if (!mainTarget_.valid) {
+            error_ = "the shader pack's framebuffer is incomplete on this OpenGL ES renderer";
+            falcon::log::warn("shaders", "main framebuffer incomplete (status 0x%x)", status);
+        }
         gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
+        if (!mainTarget_.valid) return false;
     }
 
     // Create fullscreen quad VAO if needed
@@ -392,6 +410,7 @@ void ShaderPipeline::ensureTargets(int width, int height) {
         gl::VertexAttribPointer(1, 2, gl::FLOAT, 0, 4 * sizeof(float), reinterpret_cast<const void*>(2 * sizeof(float)));
         gl::BindVertexArray(0);
     }
+    return mainTarget_.valid;
 }
 
 ShaderPipeline::RenderTarget& ShaderPipeline::getOrCreateTarget(const std::string& name, int width, int height) {
@@ -465,7 +484,12 @@ void ShaderPipeline::beginScene(int width, int height) {
 
     // The world is always drawn into the main target, whether the pack is native or Iris. The pack's passes
     // then run over that picture in finishScene (a pack pass is a full-screen effect, not a geometry pass).
-    ensureTargets(width, height);
+    if (!ensureTargets(width, height)) {
+        // Leave the world on the window. finishScene sees the invalid target and does not
+        // draw a pass from an incomplete framebuffer.
+        gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
+        return;
+    }
     gl::BindFramebuffer(gl::FRAMEBUFFER, mainTarget_.fbo);
     gl::Viewport(0, 0, width, height);
     gl::ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -479,7 +503,7 @@ void ShaderPipeline::finishScene(int width, int height, float timeSeconds) {
         iris_.finishScene(width, height, irisFrame_);
         return;
     }
-    if (passes_.empty()) return;
+    if (passes_.empty() || !mainTarget_.valid) return;
 
     if (!isIris_) {
         // Falcon native: single pass, draw to window

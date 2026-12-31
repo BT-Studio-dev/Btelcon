@@ -285,7 +285,11 @@ public:
 };
 
 std::optional<Item> ItemRegistry::find(std::string_view name) const {
-    const auto it = byName_.find(std::string(stripNamespace(name)));
+    const std::string key(stripNamespace(name));
+    auto it = byName_.find(key);
+    // "Ely" is a nickname for the real elytra, not a second protocol item. Keep it in every registry, including one
+    // loaded from the game's data rather than the small test registry.
+    if (it == byName_.end() && (key == "Ely" || key == "ely")) it = byName_.find("elytra");
     if (it == byName_.end()) return std::nullopt;
     return static_cast<Item>(it->second);
 }
@@ -626,6 +630,13 @@ std::shared_ptr<const ItemRegistry> ItemRegistry::makeMinimal(const BlockRegistr
     add("filled_map", "item.minecraft.filled_map");
     add("paper", "item.minecraft.paper");
     add("glass_pane", "block.minecraft.glass_pane");
+    // Append the optional item so every pre-existing minimal-registry protocol ID keeps its value.
+    const int elytra = add("elytra", "item.minecraft.elytra", 1, 432);
+    ItemType& wings = reg->items_[static_cast<std::size_t>(elytra)];
+    wings.armorSlot = EquipSlot::Chest;
+    wings.equipSlot = EquipSlot::Chest;
+    wings.rarity = Rarity::Epic;
+    wings.repairItems = "minecraft:phantom_membrane";
     return reg;
 }
 

@@ -9,7 +9,7 @@ struct ANativeWindow;
 
 namespace falcon::android {
 
-enum class Touch { Down, Move, Up };
+enum class Touch { Down, Move, Up, Cancel };
 
 // ---- called by the app (Java, through android/native/game_jni.cpp), from its own thread ----
 
@@ -17,7 +17,7 @@ enum class Touch { Down, Move, Up };
 // thread has let go of it.
 void setSurface(ANativeWindow* window);
 void pushTouch(Touch phase, int finger, double x, double y);  // in surface pixels
-void pushKey(int glfwKey, bool down, int glfwMods);
+void pushKey(int glfwKey, int action, int glfwMods);
 void pushChar(unsigned int codePoint);
 void requestClose();
 
