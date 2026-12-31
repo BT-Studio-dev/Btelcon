@@ -55,8 +55,16 @@ jobs:
           set +e
           xvfb-run -a ctest --test-dir build --output-on-failure > "$RUNNER_TEMP/native-tests.log" 2>&1
           status=$?
-          grep -aE 'Test +#|tests passed|tests failed|FAILED|Failed|CHECK failed|Assertion|error:|Error:|missing registration|check\(s\) failed' "$RUNNER_TEMP/native-tests.log" | head -n 300 | while IFS= read -r line; do
-            printf '::error::%s\n' "$line"
+          {
+            echo '### Native test output'
+            echo '```text'
+            cat "$RUNNER_TEMP/native-tests.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          index=0
+          gzip -c "$RUNNER_TEMP/native-tests.log" | base64 -w0 | fold -w 4000 | while IFS= read -r chunk; do
+            index=$((index + 1))
+            printf '::error::NATIVE_LOG_%03d:%s\n' "$index" "$chunk"
           done
           exit "$status"
 
