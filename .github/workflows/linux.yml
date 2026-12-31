@@ -53,7 +53,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          ctest --test-dir build --output-on-failure > "$RUNNER_TEMP/native-tests.log" 2>&1
+          xvfb-run -a ctest --test-dir build --output-on-failure > "$RUNNER_TEMP/native-tests.log" 2>&1
           status=$?
           grep -E 'Test +#|tests passed|tests failed|FAILED|Failed|CHECK failed|Assertion|error:|Error:' "$RUNNER_TEMP/native-tests.log" | head -n 160 | while IFS= read -r line; do
             printf '::error::%s\n' "$line"
