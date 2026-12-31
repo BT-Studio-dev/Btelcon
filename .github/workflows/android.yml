@@ -112,6 +112,19 @@ jobs:
           path: ${{ runner.temp }}/android-package.log
           if-no-files-found: warn
 
+      - name: Report APK packaging error
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/android-package.log" ]; then
+            python3 - "$RUNNER_TEMP/android-package.log" <<'PY'
+          from pathlib import Path
+          import sys
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()[-40:]
+          message = "\n".join(lines).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=APK packaging failed::" + message)
+          PY
+          fi
+
       - name: Verify APK ABI and Android 8.0 minimum
         run: |
           apk=$(find . -maxdepth 1 -type f -name 'Falcon-*.apk' -print -quit)
