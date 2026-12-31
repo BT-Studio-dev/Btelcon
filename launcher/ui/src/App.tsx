@@ -70,7 +70,7 @@ export default function App() {
             {page === 'home' && <InstancePage state={state} />}
             {page === 'mods' && <ModsPage state={state} />}
             {page === 'shaders' && <ShadersPage state={state} />}
-            {page === 'logs' && <LogsPage />}
+            {page === 'logs' && <LogsPage state={state} />}
             {page === 'settings' && <SettingsPage state={state} />}
           </div>
         </div>

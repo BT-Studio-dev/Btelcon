@@ -20,7 +20,7 @@ function devAvatar(): string {
 
 const base = (): LauncherState => ({
   phase: 'home',
-  app: { version: '1.5.2', mock: true, gameVersion: '26.4', clientBundled: true, gameDir: 'C:/Users/you/AppData/Local/Falcon/game/26.4', platform: 'windows' },
+  app: { version: '1.5.2', mock: true, gameVersion: '26.4', clientBundled: true, gameDir: 'C:/Users/you/AppData/Local/Falcon/game/26.4', logsDir: 'C:/Users/you/AppData/Local/Falcon/logs', platform: 'windows' },
   setup: { steps: [], error: null },
   auth: { configured: true, status: 'signedIn', message: '', error: null },
   account: { name: 'FalconPlayer', uuid: '069a79f444e94726a5befca90e38aaf5', owns: true, hasProfile: true, avatar: devAvatar() },
@@ -146,6 +146,24 @@ export function createDevHost(deliver: (message: unknown) => void): { send: (mes
         state = { ...state, phase: 'signin', account: null, auth: { ...state.auth, status: 'signedOut', error: null, message: '' } };
         deliver({ event: 'state', state });
         deliver({ id: request.id, ok: true, result: {} });
+        return;
+      }
+      if (request.method === 'selectFolder') {
+        const which = String(request.params?.which ?? '');
+        const path = String(request.params?.path ?? '');
+        if (!path || !['game', 'logs', 'mods', 'shaderpacks'].includes(which)) {
+          deliver({ id: request.id, ok: false, error: { code: 'bad_folder', message: 'Choose a valid folder and card.' } });
+          return;
+        }
+        if (which === 'game' || which === 'logs') {
+          state = { ...state, app: { ...state.app, [which === 'game' ? 'gameDir' : 'logsDir']: path } };
+        } else if (which === 'mods') {
+          state = { ...state, mods: { ...state.mods, dir: path } };
+        } else {
+          state = { ...state, shaders: { ...state.shaders, dir: path } };
+        }
+        deliver({ event: 'state', state });
+        deliver({ id: request.id, ok: true, result: { path, which } });
         return;
       }
       if (request.method === 'setSetting') {

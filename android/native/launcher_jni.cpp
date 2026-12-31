@@ -10,6 +10,8 @@
 #include "falcon/platform/android.hpp"
 #include "falcon/version.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -52,7 +54,9 @@ JNIEXPORT void JNICALL Java_xyz_literaluu_falcon_LauncherActivity_nativeStart(JN
     launcher::AppHooks hooks;
     hooks.emit = [](const std::string& json) { toActivity("emit", json); };
     hooks.quit = [] { toActivity("quit", ""); };
-    hooks.openFolder = [](const std::string& path) { toActivity("openFolder", path); };
+    hooks.openFolder = [](const std::string& path, const std::string& which) {
+        toActivity("openFolder", nlohmann::json{{"path", path}, {"which", which}}.dump());
+    };
     hooks.beginSignIn = [](const std::string& url, const std::string& prefix, std::function<void(const std::string&, const std::string&)> done) {
         {
             const std::lock_guard<std::mutex> lock(g_signInMutex);

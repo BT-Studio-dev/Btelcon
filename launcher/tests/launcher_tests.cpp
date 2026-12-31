@@ -754,6 +754,7 @@ struct Events {
     std::vector<bool> running;
     std::vector<json> answers;  // the answers that came later, through emit ({"id": ...})
     std::vector<std::string> folders;
+    std::vector<std::string> folderOrigins;
     bool quit = false;
     // The stand-in for the sign-in window: how the "player" answers (ok, cancel, denied, badstate, window, hang = never), and what it was asked.
     std::string signInMode = "ok";
@@ -798,9 +799,10 @@ AppHooks hooksFor(Events& e) {
         e.running.push_back(r);
     };
     h.quit = [&e] { e.quit = true; };
-    h.openFolder = [&e](const std::string& path) {
+    h.openFolder = [&e](const std::string& path, const std::string& which) {
         std::lock_guard<std::mutex> lock(e.mutex);
         e.folders.push_back(path);
+        e.folderOrigins.push_back(which);
     };
     return h;
 }
@@ -844,6 +846,30 @@ void test_messages() {
     CHECK(events.quit);
 }
 
+void test_game_running_messages() {
+    _putenv_s("FALCON_LAUNCHER_HOME", freshFolder("game-running").string().c_str());
+    FakeHttp http;
+    Events events;
+    AppOptions options;
+    options.mockState = "home";
+    App app(http, options, hooksFor(events), Blob{});
+    const auto message = [](int id, bool running) {
+        return json{{"id", id}, {"method", "setGameRunning"}, {"params", {{"running", running}}}}.dump();
+    };
+    CHECK(parse(app.handleMessage(message(1, true)))["ok"].get<bool>());
+    json state = parse(app.stateJson());
+    CHECK(state["game"]["status"] == "running" && state["game"]["phase"] == "running");
+    CHECK(state["game"]["label"] == "Falcon is running" && state["game"]["done"] == 0 && state["game"]["total"] == 0);
+    CHECK(parse(app.handleMessage(message(2, false)))["ok"].get<bool>());
+    state = parse(app.stateJson());
+    CHECK(state["game"]["status"] != "running" && state["game"]["status"] != "working");
+    CHECK(state["game"]["phase"].get<std::string>().empty() && state["game"]["label"].get<std::string>().empty());
+    const json beforeInvalid = parse(app.stateJson());
+    const json invalid = json{{"id", 3}, {"method", "setGameRunning"}, {"params", {{"running", "yes"}}}};
+    CHECK(!parse(app.handleMessage(invalid.dump()))["ok"].get<bool>());
+    CHECK(parse(app.stateJson()) == beforeInvalid);
+}
+
 void test_folder_and_theme_messages() {
     const fs::path home = freshFolder("folder-theme");
     _putenv_s("FALCON_LAUNCHER_HOME", home.string().c_str());
@@ -860,7 +886,40 @@ void test_folder_and_theme_messages() {
         std::lock_guard<std::mutex> lock(events.mutex);
         CHECK(events.folders.size() == 1);
         CHECK(events.folders.front().find("game") != std::string::npos);
+        CHECK(events.folderOrigins.size() == 1 && events.folderOrigins.front() == "game");
     }
+    const auto displayedPath = [](const json& state, const std::string& which) {
+        if (which == "game") return state["app"]["gameDir"].get<std::string>();
+        if (which == "logs") return state["app"]["logsDir"].get<std::string>();
+        if (which == "mods") return state["mods"]["dir"].get<std::string>();
+        return state["shaders"]["dir"].get<std::string>();
+    };
+    const std::vector<std::pair<std::string, std::string>> selections = {
+        {"game", (home / "selected game").string()},
+        {"logs", (home / "selected logs").string()},
+        {"mods", (home / "selected mods").string()},
+        {"shaderpacks", (home / "selected shaders").string()},
+    };
+    for (std::size_t i = 0; i < selections.size(); ++i) {
+        const auto& [which, selected] = selections[i];
+        const json before = parse(app.stateJson());
+        const json selection = json{{"id", 10 + static_cast<int>(i)}, {"method", "selectFolder"}, {"params", {{"which", which}, {"path", selected}}}};
+        const json answer = parse(app.handleMessage(selection.dump()));
+        CHECK(answer["ok"].get<bool>());
+        CHECK(answer["result"]["path"] == selected && answer["result"]["which"] == which);
+        const json after = parse(app.stateJson());
+        for (const auto& [other, unused] : selections) {
+            (void)unused;
+            CHECK(displayedPath(after, other) == (other == which ? selected : displayedPath(before, other)));
+        }
+    }
+    const json beforeInvalid = parse(app.stateJson());
+    const json invalidSelection = json{{"id", 20}, {"method", "selectFolder"}, {"params", {{"which", "mods"}, {"path", "relative/folder"}}}};
+    CHECK(!parse(app.handleMessage(invalidSelection.dump()))["ok"].get<bool>());
+    CHECK(parse(app.stateJson()) == beforeInvalid);
+    const json unknownSelection = json{{"id", 21}, {"method", "selectFolder"}, {"params", {{"which", "unknown"}, {"path", (home / "unknown").string()}}}};
+    CHECK(!parse(app.handleMessage(unknownSelection.dump()))["ok"].get<bool>());
+    CHECK(parse(app.stateJson()) == beforeInvalid);
     App restarted(http, options, hooksFor(events), Blob{});
     (void)restarted.handleMessage(R"({"id":4,"method":"uiReady"})");
     CHECK(parse(restarted.stateJson())["settings"]["darkTheme"].get<bool>());
@@ -1899,6 +1958,7 @@ int main() {
     test_bundled_client();
     test_signature_report();
     test_messages();
+    test_game_running_messages();
     test_folder_and_theme_messages();
     test_mock_states();
     test_mock_flow();

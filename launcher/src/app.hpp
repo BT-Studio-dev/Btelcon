@@ -38,7 +38,7 @@ struct AppHooks {
     std::function<void()> minimize;
     std::function<void()> maximize;                      // the UI asked to minimize
     std::function<void()> startDrag;                     // titlebar drag started
-    std::function<void(const std::string& path)> openFolder;  // show a folder (Android supplies its in-app file browser)
+    std::function<void(const std::string& path, const std::string& which)> openFolder;  // show a folder and identify its originating card
     // Microsoft's sign-in page in a window of the launcher: opens startUrl, and calls done(address, "") with the first address that begins with
     // redirectPrefix (the window is closed), or done("", "cancelled") when the player closes the window, or done("", reason) when it cannot be
     // shown. done runs on the window's thread.
@@ -56,7 +56,7 @@ struct AppHooks {
 //                                            signin: Microsoft account (its own page in a window of the launcher); home: signed in, ownership checked, Launch
 //
 // Messages (JSON {"id", "method", "params"}; the answer is {"id", "ok", "result" | "error"}):
-//   uiReady, getState, signIn, startOffline{name}, cancelSignIn, signOut, recheck, launch, cancelLaunch, retrySetup, openUrl{url}, openFolder{which}, setSetting{key,value}, minimize, maximize, quit
+//   uiReady, getState, setGameRunning{running}, signIn, startOffline{name}, cancelSignIn, signOut, recheck, launch, cancelLaunch, retrySetup, openUrl{url}, openFolder{which}, selectFolder{which,path}, setSetting{key,value}, minimize, maximize, quit
 //   searchMods{query,loader,offset}, installMod{projectId,title,loader}: the Mods tab (Modrinth). They need the network, which the window's thread must not wait for, so handleMessage returns
 //   at once with an empty string and the answer ({"id", "ok", ...}, the same form) is sent through hooks.emit when it is there. state.mods holds the mods that are installed.
 class App {

@@ -2,9 +2,11 @@ package xyz.literaluu.falcon;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -20,6 +22,9 @@ import java.util.Locale;
 
 /** A small, private file browser for the launcher's and game's folder buttons. Android file URIs cannot reliably open app-private folders. */
 public final class FolderActivity extends Activity {
+    static final String EXTRA_PATH = "path";
+    static final String EXTRA_WHICH = "which";
+
     private File root;
     private File current;
     private TextView pathView;
@@ -36,7 +41,7 @@ public final class FolderActivity extends Activity {
             root = getFilesDir().getAbsoluteFile();
         }
         current = root;
-        String requested = getIntent().getStringExtra("path");
+        String requested = getIntent().getStringExtra(EXTRA_PATH);
         if (requested != null && !requested.isEmpty()) {
             File candidate = new File(requested).getAbsoluteFile();
             if (isInsideRoot(candidate)) current = candidate;
@@ -52,6 +57,10 @@ public final class FolderActivity extends Activity {
         content.addView(pathView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         list = new ListView(this);
         content.addView(list, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
+        Button select = new Button(this);
+        select.setText("Select this folder");
+        select.setOnClickListener(view -> selectCurrent());
+        content.addView(select, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         setContentView(content);
         list.setOnItemClickListener((parent, view, position, id) -> open(entries.get(position)));
         show(current);
@@ -95,6 +104,15 @@ public final class FolderActivity extends Activity {
             labels.add(file.getName() + (file.isDirectory() ? "/" : ""));
         }
         list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
+    }
+
+    private void selectCurrent() {
+        if (current == null) return;
+        Intent result = new Intent();
+        result.putExtra(EXTRA_PATH, current.getAbsolutePath());
+        result.putExtra(EXTRA_WHICH, getIntent().getStringExtra(EXTRA_WHICH));
+        setResult(RESULT_OK, result);
+        finish();
     }
 
     private void open(File file) {

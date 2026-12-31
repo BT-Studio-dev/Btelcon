@@ -67,6 +67,7 @@ function InstallCard({ state }: { state: LauncherState }) {
 function Overview({ state }: { state: LauncherState }) {
   const { game, account } = state;
   const working = game.status === 'working';
+  const running = game.status === 'running';
   const missing = game.status === 'missing';
   return (
     <div className="columns">
@@ -80,7 +81,7 @@ function Overview({ state }: { state: LauncherState }) {
             <div>
               <dt>Status</dt>
               <dd>
-                <span className={`dot ${missing ? 'warn' : 'good'}`} /> {missing ? 'Not downloaded yet' : working ? 'Being prepared' : 'Installed'}
+                <span className={`dot ${running ? 'live' : missing ? 'warn' : 'good'}`} /> {running ? 'Running' : missing ? 'Not downloaded yet' : working ? game.label || 'Being prepared' : 'Installed'}
               </dd>
             </div>
             <div>

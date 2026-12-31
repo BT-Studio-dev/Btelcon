@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '../bridge';
 import { Check, Copy, Folder, Refresh } from '../icons';
+import type { LauncherState } from '../types';
 
-export function LogsPage() {
+export function LogsPage({ state }: { state: LauncherState }) {
   const [text, setText] = useState('');
   const [copied, setCopied] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -30,6 +31,7 @@ export function LogsPage() {
         </div>
       </header>
       <section className="card logs">
+        <div className="path" title={state.app.logsDir}>{state.app.logsDir}</div>
         <div className="logs-bar">
           <h2>Client log</h2>
           <div className="btn-row">

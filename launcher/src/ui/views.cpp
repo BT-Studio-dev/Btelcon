@@ -798,7 +798,7 @@ struct Views {
         const auto open = [&](const std::string& id, const std::string& which) { return with(column("div.setting-control"), button(id, {Plain, Small}, kFolder, "Open", calling("openFolder", {{"which", which}}))); };
         const std::string gameStatus = str(at(state, "game"), "status") == "missing" ? "Not downloaded yet. " : "";
         n->add(settingCard("Files", rows(settingRow(settingText("Game files", gameStatus + str(app, "gameDir")), open("openFiles", "game")),
-                                         settingRow(settingText("Client logs", "What the game did: latest.log while it runs, then a file named by the time it started."), open("openLogs", "logs")))));
+                                         settingRow(settingText("Client logs", str(app, "logsDir") + " \xe2\x80\x94 What the game did: latest.log while it runs, then a file named by the time it started."), open("openLogs", "logs")))));
         if (account.contains("name") && flag(account, "hasProfile")) {
             NodePtr who = row("div.setting-who", 12);
             who->minWidth = 0;
@@ -813,10 +813,12 @@ struct Views {
 
     // ---- logs
     NodePtr logs() const {
+        const json& app = at(state, "app");
         NodePtr n = page("div.page");
         n->add(pageHead("Logs", "What Falcon did: the newest lines are at the bottom. This page follows the log while the game runs."));
         NodePtr c = card("section.card.logs");
         c->gap = 14;
+        c->add(path("div.path", str(app, "logsDir")));
         NodePtr head = row("div.logs-bar", 12);
         head->justify = Justify::Between;
         head->add(h2("Client log", 0));

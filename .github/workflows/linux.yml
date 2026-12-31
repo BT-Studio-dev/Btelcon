@@ -49,6 +49,11 @@ jobs:
       - name: Test
         run: xvfb-run -a cmake --build --preset check -j 4
 
+      - name: C++ launcher checks
+        run: |
+          cmake --build build --target falcon_launcher_tests -j 4
+          ctest --test-dir build --output-on-failure -R '^falcon_launcher_tests$'
+
       - name: What the programs link against
         run: |
           ldd build/Falcon || true

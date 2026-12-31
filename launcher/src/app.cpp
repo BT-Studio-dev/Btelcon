@@ -260,7 +260,7 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
     const fs::path shownGameDir = files_.versionDir(options_.gameVersion);
 #endif
     state_ = json{{"phase", "boot"},
-                  {"app", {{"version", FALCON_LAUNCHER_VERSION}, {"mock", mock}, {"gameVersion", options_.gameVersion}, {"clientBundled", !client_.empty() || static_cast<bool>(hooks_.startGame)}, {"gameDir", narrow(shownGameDir.wstring())}, {"platform", kPlatform}}},
+                  {"app", {{"version", FALCON_LAUNCHER_VERSION}, {"mock", mock}, {"gameVersion", options_.gameVersion}, {"clientBundled", !client_.empty() || static_cast<bool>(hooks_.startGame)}, {"gameDir", narrow(shownGameDir.wstring())}, {"logsDir", narrow((dataRoot() / "logs").wstring())}, {"platform", kPlatform}}},
                   {"setup", {{"steps", json::array()}, {"error", nullptr}}},
                   {"auth", {{"configured", auth_.configured() || mock}, {"status", "signedOut"}, {"message", ""}, {"error", nullptr}}},
                   {"account", nullptr},
@@ -413,6 +413,36 @@ std::string App::handleMessage(const std::string& message) {
         return ok();
     }
     if (method == "getState") return ok(json::parse(stateJson()));
+    if (method == "setGameRunning") {
+        if (!params.is_object() || !params.contains("running") || !params["running"].is_boolean()) return fail("bad_state", "The running state must be true or false.");
+        const bool running = params["running"].get<bool>();
+        const std::string idle = running ? std::string() : gameIdleStatus();
+        mutate([&](json& s) {
+            const std::string status = s["game"]["status"].get<std::string>();
+            const std::string phase = s["game"]["phase"].get<std::string>();
+            const bool starting = status == "working" && phase == "start";
+            if (running) {
+                // A late running event must not interrupt an active download.
+                if (status == "working" && !starting) return;
+                s["game"]["status"] = "running";
+                s["game"]["phase"] = "running";
+                s["game"]["label"] = "Falcon is running";
+                s["game"]["done"] = 0;
+                s["game"]["total"] = 0;
+                s["game"]["error"] = nullptr;
+            } else {
+                // GameActivity also reports a failed start as stopped. Do not let a stale stopped
+                // event erase a newer download's progress.
+                if (status != "running" && !starting) return;
+                s["game"]["status"] = idle;
+                s["game"]["phase"] = "";
+                s["game"]["label"] = "";
+                s["game"]["done"] = 0;
+                s["game"]["total"] = 0;
+            }
+        });
+        return ok();
+    }
     if (method == "signIn") {
         if (!startJob("signin", [this] { options_.mock ? mockJob("signIn") : signInJob(); })) return fail("busy", "Something else is in progress.");
         return ok();
@@ -580,6 +610,25 @@ std::string App::handleMessage(const std::string& message) {
         enqueueMods([this, id, packId] { removeShaderTask(id, packId); });
         return {};
     }
+    if (method == "selectFolder") {
+        const std::string which = stringParam(params, "which");
+        const std::string path = stringParam(params, "path");
+        if (path.empty() || !fs::path(path).is_absolute()) return fail("bad_folder", "Choose an absolute folder path.");
+        // FolderActivity's result is display-only. Launch and install operations deliberately keep
+        // using clientGameDir(), modsDir(), and shaderpacksDir(), not these display fields.
+        if (which == "game") {
+            mutate([&](json& s) { s["app"]["gameDir"] = path; });
+        } else if (which == "logs") {
+            mutate([&](json& s) { s["app"]["logsDir"] = path; });
+        } else if (which == "mods") {
+            mutate([&](json& s) { s["mods"]["dir"] = path; });
+        } else if (which == "shaderpacks") {
+            mutate([&](json& s) { s["shaders"]["dir"] = path; });
+        } else {
+            return fail("bad_folder", "Unknown folder card.");
+        }
+        return ok(json{{"path", path}, {"which", which}});
+    }
     if (method == "openFolder") {
         const std::string which = stringParam(params, "which");
         fs::path folder = dataRoot();
@@ -596,7 +645,7 @@ std::string App::handleMessage(const std::string& message) {
         std::error_code ec;
         fs::create_directories(folder, ec);
         if (ec) return fail("disk", "Cannot create " + narrow(folder.wstring()) + ": " + ec.message());
-        if (hooks_.openFolder) hooks_.openFolder(narrow(folder.wstring()));
+        if (hooks_.openFolder) hooks_.openFolder(narrow(folder.wstring()), which);
         else openFolder(folder);
         return ok();
     }
@@ -1151,7 +1200,12 @@ void App::launchJob() {
         hooks_.startGame(arguments, account.accessToken);
         return mutate([&](json& s) {
             s["game"]["data"] = exportedData.has_value();
+#ifndef __ANDROID__
             s["game"]["status"] = gameIdleStatus();
+#else
+            // GameActivity reports running/stopped through its ResultReceiver. Keep the
+            // "Starting Falcon" state until that callback instead of prematurely showing idle.
+#endif
             s["game"]["error"] = nullptr;
         });
     }

@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ResultReceiver;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.text.InputType;
@@ -54,6 +55,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private Thread game;
     private float scale = 1.0f;
     private volatile String error;
+    private ResultReceiver gameStateReceiver;
+    private boolean gameRunningReported;
+    private boolean gameStoppedReported;
 
     // An IME can send a printable key through sendKeyEvent and then commit the same text. Keep the
     // key's character until this callback finishes; commitText cancels that pending delivery.
@@ -119,6 +123,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        gameStateReceiver = (ResultReceiver) getIntent().getParcelableExtra(LauncherActivity.EXTRA_GAME_STATE_RECEIVER);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         screen = new Screen(this);
         screen.getHolder().addCallback(this);
@@ -143,6 +148,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
+    private void reportRunning() {
+        if (gameRunningReported || gameStoppedReported) return;
+        gameRunningReported = true;
+        if (gameStateReceiver != null) gameStateReceiver.send(LauncherActivity.GAME_RUNNING, Bundle.EMPTY);
+    }
+
+    private void reportStopped() {
+        if (gameStoppedReported) return;
+        gameStoppedReported = true;
+        if (gameStateReceiver != null) gameStateReceiver.send(LauncherActivity.GAME_STOPPED, Bundle.EMPTY);
+    }
+
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
     }
@@ -154,7 +171,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String token = getIntent().getStringExtra("token");
         String[] words = getIntent().getStringArrayExtra("arguments");
         if (token == null || words == null) {
-            finish();  // started by anything but the launcher
+            reportStopped();  // started by anything but the launcher
+            finish();
             return;
         }
         // The game has its own Android process; select and migrate the same app-private folders here too.
@@ -167,6 +185,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         try {
             roots = LauncherActivity.utf8(LauncherActivity.roots(this).getAbsolutePath());
         } catch (IOException e) {
+            reportStopped();
             finish();
             return;
         }
@@ -175,6 +194,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             runOnUiThread(this::ended);
         }, "game", 16 * 1024 * 1024);  // (world generation recurses far deeper than a thread's usual megabyte)
         game.start();
+        reportRunning();
     }
 
     /**
@@ -210,6 +230,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void ended() {
+        reportStopped();
         if (error == null) {
             quit();
             return;
@@ -219,12 +240,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     // The native side keeps state for the life of a process: the next game gets a new one.
     private void quit() {
+        reportStopped();
         finish();
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     @Override
     protected void onDestroy() {
+        if (isFinishing()) reportStopped();
         if (game != null && isFinishing()) nativeClose();
         super.onDestroy();
     }

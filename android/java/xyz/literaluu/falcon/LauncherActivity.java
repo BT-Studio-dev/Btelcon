@@ -13,6 +13,9 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ResultReceiver;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -48,6 +51,10 @@ public final class LauncherActivity extends Activity {
     private static final String DOWNLOAD_CHANNEL = "falcon_downloads";
     private static final int DOWNLOAD_NOTIFICATION = 41;
     private static final int NOTIFICATION_PERMISSION_REQUEST = 42;
+    private static final int FOLDER_SELECTION_REQUEST = 43;
+    static final int GAME_RUNNING = 1;
+    static final int GAME_STOPPED = 2;
+    static final String EXTRA_GAME_STATE_RECEIVER = "gameStateReceiver";
     private static final String DATA_DIR_ENV = "FALCON_DATA_DIR";
     private static final String GAME_DIR_ENV = "FALCON_GAME_DIR";
     private static final String LEGACY_DATA_DIR = ".local/share/Falcon";
@@ -62,6 +69,17 @@ public final class LauncherActivity extends Activity {
     private long downloadDone;
     private long downloadTotal;
     private boolean notificationPermissionRequested;
+
+    // GameActivity runs in another process. ResultReceiver keeps the callback in this process and
+    // delivers it on the main thread, where the native launcher bridge is safe to call.
+    private final ResultReceiver gameStateReceiver = new ResultReceiver(new Handler(Looper.getMainLooper())) {
+        @Override
+        protected void onReceiveResult(int resultCode, Bundle resultData) {
+            if (resultCode != GAME_RUNNING && resultCode != GAME_STOPPED) return;
+            boolean running = resultCode == GAME_RUNNING;
+            nativeMessage(utf8("{\"id\":0,\"method\":\"setGameRunning\",\"params\":{\"running\":" + running + "}}"));
+        }
+    };
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -261,9 +279,42 @@ public final class LauncherActivity extends Activity {
         });
     }
 
-    void openFolder(byte[] path) {
-        String folder = new String(path, StandardCharsets.UTF_8);
-        runOnUiThread(() -> startActivity(new Intent(this, FolderActivity.class).putExtra("path", folder)));
+    void openFolder(byte[] data) {
+        try {
+            JSONObject request = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            String folder = request.getString("path");
+            String which = request.getString("which");
+            runOnUiThread(() -> {
+                Intent intent = new Intent(this, FolderActivity.class)
+                        .putExtra(FolderActivity.EXTRA_PATH, folder)
+                        .putExtra(FolderActivity.EXTRA_WHICH, which);
+                startActivityForResult(intent, FOLDER_SELECTION_REQUEST);
+            });
+        } catch (org.json.JSONException e) {
+            Log.w("Falcon", "Invalid folder request", e);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != FOLDER_SELECTION_REQUEST || resultCode != RESULT_OK || data == null) return;
+        String path = data.getStringExtra(FolderActivity.EXTRA_PATH);
+        String which = data.getStringExtra(FolderActivity.EXTRA_WHICH);
+        if (path == null || which == null) return;
+        try {
+            JSONObject params = new JSONObject();
+            params.put("path", path);
+            params.put("which", which);
+            JSONObject message = new JSONObject();
+            message.put("id", 0);
+            message.put("method", "selectFolder");
+            message.put("params", params);
+            String response = new String(nativeMessage(utf8(message.toString())), StandardCharsets.UTF_8);
+            answer(response);
+        } catch (org.json.JSONException e) {
+            Log.w("Falcon", "Could not return the selected folder", e);
+        }
     }
 
     void openUrl(byte[] url) {
@@ -319,7 +370,18 @@ public final class LauncherActivity extends Activity {
         String[] arguments = new String[lines.length - 1];
         System.arraycopy(lines, 1, arguments, 0, arguments.length);
         CookieManager.getInstance().flush();
-        runOnUiThread(() -> startActivity(new Intent(this, GameActivity.class).putExtra("token", lines[0]).putExtra("arguments", arguments)));
+        runOnUiThread(() -> {
+            Intent intent = new Intent(this, GameActivity.class)
+                    .putExtra("token", lines[0])
+                    .putExtra("arguments", arguments)
+                    .putExtra(EXTRA_GAME_STATE_RECEIVER, gameStateReceiver);
+            try {
+                startActivity(intent);
+            } catch (ActivityNotFoundException e) {
+                Log.w("Falcon", "Could not start GameActivity", e);
+                gameStateReceiver.send(GAME_STOPPED, Bundle.EMPTY);
+            }
+        });
     }
 
     private void closeSignIn() {
