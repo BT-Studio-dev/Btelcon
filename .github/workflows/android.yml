@@ -103,24 +103,33 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "ANDROID_KEYSTORE_BASE64 is required for an update-safe APK; refusing to create a randomly signed build." >&2
-            exit 1
-          fi
-          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
-            echo "ANDROID_KEYSTORE_PASSWORD is required when ANDROID_KEYSTORE_BASE64 is set." >&2
-            exit 1
-          fi
-          export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
-          chmod 600 "$ANDROID_KEYSTORE"
-          version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
-          if [ -z "$version" ]; then
-            echo "Could not read the Android version from CMakeLists.txt." >&2
-            exit 1
-          fi
           set +e
-          bash android/build_apk.sh build ui-dist/index.html "Btelcon-$version-$ANDROID_ABI.apk" "$version" "$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-package.log"
+          (
+            set -e
+            apk_suffix=
+            if [ -z "$KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+              if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+                echo "ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD are required outside pull-request test builds." >&2
+                exit 1
+              fi
+              echo "Signing secrets are unavailable; using a disposable key for a pull-request test APK only." >&2
+              unset ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD
+              export ANDROID_ALLOW_THROWAWAY_KEY=1
+              apk_suffix=-pr-test
+            else
+              export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
+              printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+              chmod 600 "$ANDROID_KEYSTORE"
+              unset ANDROID_ALLOW_THROWAWAY_KEY
+            fi
+            version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+            if [ -z "$version" ]; then
+              echo "Could not read the Android version from CMakeLists.txt." >&2
+              exit 1
+            fi
+            echo "APK_SUFFIX=$apk_suffix" >> "$GITHUB_ENV"
+            bash android/build_apk.sh build ui-dist/index.html "Btelcon-$version-$ANDROID_ABI$apk_suffix.apk" "$version" "$GITHUB_RUN_NUMBER"
+          ) 2>&1 | tee "$RUNNER_TEMP/android-package.log"
           status=${PIPESTATUS[0]}
           exit "$status"
 

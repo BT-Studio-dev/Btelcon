@@ -3,7 +3,7 @@
 #   android/build_apk.sh <cmake build dir> <launcher ui html> <out.apk> <version name> <version code>
 # ANDROID_ABI: what the libraries were built for (arm64-v8a when not said).
 # The signing key: ANDROID_KEYSTORE (a PKCS12 file, password in ANDROID_KEYSTORE_PASSWORD, alias "falcon"). A disposable key is generated only when
-# ANDROID_ALLOW_THROWAWAY_KEY=1 is explicitly set for a local test build; a phone cannot update over an APK signed with a different key.
+# ANDROID_ALLOW_THROWAWAY_KEY=1 is explicitly set for a disposable test build; a phone cannot update over an APK signed with a different key.
 set -euo pipefail
 
 build=$1
