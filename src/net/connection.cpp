@@ -3,6 +3,7 @@
 #include "falcon/util/server_address.hpp"
 
 #include <utility>
+#include <cstdio>
 #include <cstdlib>
 
 #ifdef _WIN32
@@ -183,6 +184,7 @@ std::string Connection::closedReason() const {
 }
 
 void Connection::readLoop() {
+    bool notedPlainFallback = false;
     while (open_.load()) {
         // The length of the frame: a VarInt, a byte at a time.
         std::uint32_t length = 0;
@@ -214,13 +216,46 @@ void Connection::readLoop() {
                     // unpack those too, the packet itself carrying the size they unpack to. (Wrapper first: it is what vanilla sends.)
                     inflated = stbi_zlib_decode_malloc_guesssize_headerflag(reinterpret_cast<const char*>(r.here()), static_cast<int>(r.left()), dataLength, &outLength, 0);
                 }
-                if (inflated == nullptr) {
-                    falcon::log::line("could not unpack a compressed packet: %d bytes in, %d bytes expected\n", static_cast<int>(r.left()), dataLength);
-                    setClosed("a compressed packet could not be unpacked");
-                    break;
+                if (inflated != nullptr) {
+                    plain.assign(reinterpret_cast<std::uint8_t*>(inflated), reinterpret_cast<std::uint8_t*>(inflated) + outLength);
+                    free(inflated);
+                } else {
+                    // Neither stream unpacks. Some servers and proxies send an occasional packet plain while
+                    // compression is on (no data-length prefix at all): the frame is length-prefixed either way,
+                    // so its bounds are still exact, and reading the whole frame as a plain packet cannot desync
+                    // the stream. Accept it when the packet id it starts with is plausible; otherwise this really
+                    // is a packet that cannot be read, and the frame's bytes go into the log for the next report.
+                    int plainId = -1;
+                    {
+                        unsigned value = 0;
+                        int shift = 0;
+                        for (std::size_t i = 0; i < frame.size() && i < 5; ++i) {
+                            value |= static_cast<unsigned>(frame[i] & 0x7F) << shift;
+                            shift += 7;
+                            if ((frame[i] & 0x80) == 0) {
+                                if (value < 0x10000) plainId = static_cast<int>(value);
+                                break;
+                            }
+                        }
+                    }
+                    if (plainId < 0) {
+                        std::string hex;
+                        for (std::size_t i = 0; i < frame.size() && i < 24; ++i) {
+                            char byte[3];
+                            std::snprintf(byte, sizeof byte, "%02x", frame[i]);
+                            hex += byte;
+                            if (i + 1 < frame.size() && i + 1 < 24) hex += ' ';
+                        }
+                        falcon::log::line("could not unpack a compressed packet: %d bytes in, %d bytes expected, frame: %s\n", static_cast<int>(r.left()), dataLength, hex.c_str());
+                        setClosed("a compressed packet could not be unpacked");
+                        break;
+                    }
+                    if (!notedPlainFallback) {
+                        falcon::log::line("accepted a packet sent without compression while compression is on (%d bytes, id %d)\n", static_cast<int>(frame.size()), plainId);
+                        notedPlainFallback = true;
+                    }
+                    plain.assign(frame.begin(), frame.end());
                 }
-                plain.assign(reinterpret_cast<std::uint8_t*>(inflated), reinterpret_cast<std::uint8_t*>(inflated) + outLength);
-                free(inflated);
             } else {
                 plain.assign(r.here(), r.here() + r.left());
             }
