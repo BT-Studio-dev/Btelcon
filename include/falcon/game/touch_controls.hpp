@@ -41,6 +41,7 @@ public:
     struct Control {
         float x = 0.0f, y = 0.0f;  // the centre, as fractions of the GUI's width and height
         int size = 32;             // GUI units across
+        bool hidden = false;       // not drawn and not touchable in game (the editor still shows it, ghosted)
     };
 
     TouchControls(Window& window, const GameOptions& options, std::filesystem::path file);
@@ -54,7 +55,8 @@ public:
     // Releases are held through the current gameplay tick and delivered before the next frame's new input.
     void releaseTaps();
 
-    void render(GuiGraphics& graphics) const;
+    // In the editor (editorMode) hidden controls are drawn ghosted and `selected` gets an outline.
+    void render(GuiGraphics& graphics, bool editorMode = false, int selected = -1) const;
     // The small Show/Hide button remains available when the rest of the controls are hidden.
     [[nodiscard]] bool visible() const { return visible_; }
     void toggleVisible();
@@ -66,7 +68,11 @@ public:
     [[nodiscard]] static bool onKeyboardButton(double x, double y, int guiWidth);
 
     [[nodiscard]] const Control& control(int id) const { return controls_[static_cast<std::size_t>(id)]; }
-    [[nodiscard]] int controlAt(double x, double y, int guiWidth, int guiHeight) const;  // -1: none
+    void setSize(int id, int size);    // clamped to a finger-friendly range
+    void setHidden(int id, bool hidden);
+    [[nodiscard]] float opacity() const { return opacity_; }
+    void setOpacity(float opacity);    // clamped to 0.25..1
+    [[nodiscard]] int controlAt(double x, double y, int guiWidth, int guiHeight, bool includeHidden = false) const;  // -1: none
     void place(int id, float x, float y);
     void reset();
     void save() const;
@@ -92,6 +98,7 @@ private:
     int guiHeight_ = 0;
     bool sneaking_ = false;
     bool visible_ = true;
+    float opacity_ = 1.0f;
     TouchInputState input_;
 };
 
@@ -134,9 +141,18 @@ protected:
     void init() override;
 
 private:
+    void resizeSelected(int delta);
+    void toggleSelectedHidden();
+    void syncEditorWidgets();
+
     TouchControls& controls_;
     const Font& font_;
     int dragged_ = -1;
+    int selected_ = -1;
+    bool snap_ = false;
+    Button* toggleButton_ = nullptr;
+    Button* snapButton_ = nullptr;
+    SliderWidget* opacitySlider_ = nullptr;
 };
 
 }  // namespace falcon

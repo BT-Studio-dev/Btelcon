@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <sstream>
 #include <string>
 
 namespace falcon {
@@ -37,36 +38,78 @@ constexpr std::array<Look, TouchControls::kCount> kLooks{{
     {"drop", "Drop", "key.drop", {0.86f, 0.09f, 26}},
 }};
 
-void drawButton(GuiGraphics& g, int cx, int cy, int size, const char* label, bool held) {
+unsigned scaleAlpha(unsigned argb, float alpha) {
+    const unsigned scaled = static_cast<unsigned>((argb >> 24) * alpha);
+    return (scaled << 24) | (argb & 0x00FFFFFFu);
+}
+
+void drawButton(GuiGraphics& g, int cx, int cy, int size, const char* label, bool held, float alpha = 1.0f) {
     const int x = cx - size / 2, y = cy - size / 2;
-    g.fill(x, y, x + size, y + size, held ? 0x90FFFFFFu : 0x60000000u);
-    g.fill(x, y, x + size, y + 1, 0x80FFFFFFu);
-    g.fill(x, y + size - 1, x + size, y + size, 0x80FFFFFFu);
-    g.fill(x, y + 1, x + 1, y + size - 1, 0x80FFFFFFu);
-    g.fill(x + size - 1, y + 1, x + size, y + size - 1, 0x80FFFFFFu);
-    if (*label != '\0') g.text(label, static_cast<float>(cx - g.textWidth(label) / 2), static_cast<float>(cy - 4), 0xFFFFFFFFu);
+    g.fill(x, y, x + size, y + size, scaleAlpha(held ? 0x90FFFFFFu : 0x60000000u, alpha));
+    g.fill(x, y, x + size, y + 1, scaleAlpha(0x80FFFFFFu, alpha));
+    g.fill(x, y + size - 1, x + size, y + size, scaleAlpha(0x80FFFFFFu, alpha));
+    g.fill(x, y + 1, x + 1, y + size - 1, scaleAlpha(0x80FFFFFFu, alpha));
+    g.fill(x + size - 1, y + 1, x + size, y + size - 1, scaleAlpha(0x80FFFFFFu, alpha));
+    if (*label != '\0') g.text(label, static_cast<float>(cx - g.textWidth(label) / 2), static_cast<float>(cy - 4), scaleAlpha(0xFFFFFFFFu, alpha));
 }
 
 }  // namespace
 
 TouchControls::TouchControls(Window& window, const GameOptions& options, std::filesystem::path file) : window_(window), options_(options), file_(std::move(file)) {
     reset();
+    // One line per fact (`name x y`, `name.size n 0`, `name.hidden 1 0`, `opacity 0.85 0`), so a layout
+    // written by this build still reads (with defaults for the rest) in an older one, and vice versa.
     std::ifstream in(file_);
-    std::string name;
-    float x = 0.0f, y = 0.0f;
-    while (in >> name >> x >> y) {
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream fields(line);
+        std::string name;
+        float x = 0.0f, y = 0.0f;
+        if (!(fields >> name >> x >> y)) continue;
         if (name == "visible") {
             visible_ = x != 0.0f;
             continue;
         }
+        if (name == "opacity") {
+            setOpacity(x);
+            continue;
+        }
+        std::string base = name;
+        int suffix = 0;  // 0: position, 1: size, 2: hidden
+        if (name.ends_with(".size")) {
+            base = name.substr(0, name.size() - 5);
+            suffix = 1;
+        } else if (name.ends_with(".hidden")) {
+            base = name.substr(0, name.size() - 7);
+            suffix = 2;
+        }
         for (std::size_t i = 0; i < kLooks.size(); ++i) {
-            if (name == kLooks[i].name) place(static_cast<int>(i), x, y);
+            if (base != kLooks[i].name) continue;
+            if (suffix == 1)
+                controls_[i].size = std::clamp(static_cast<int>(x), 14, 160);
+            else if (suffix == 2)
+                controls_[i].hidden = x != 0.0f;
+            else
+                place(static_cast<int>(i), x, y);
         }
     }
 }
 
 void TouchControls::reset() {
     for (std::size_t i = 0; i < kLooks.size(); ++i) controls_[i] = kLooks[i].place;
+    opacity_ = 1.0f;
+}
+
+void TouchControls::setSize(int id, int size) {
+    controls_[static_cast<std::size_t>(id)].size = std::clamp(size, 14, 160);
+}
+
+void TouchControls::setHidden(int id, bool hidden) {
+    controls_[static_cast<std::size_t>(id)].hidden = hidden;
+}
+
+void TouchControls::setOpacity(float opacity) {
+    opacity_ = std::clamp(opacity, 0.25f, 1.0f);
 }
 
 void TouchControls::place(int id, float x, float y) {
@@ -78,12 +121,18 @@ void TouchControls::place(int id, float x, float y) {
 void TouchControls::save() const {
     std::ofstream out(file_, std::ios::trunc);
     out << "visible " << (visible_ ? 1 : 0) << ' ' << 0.0f << ' ' << 0.0f << '\n';
-    for (std::size_t i = 0; i < kLooks.size(); ++i) out << kLooks[i].name << ' ' << controls_[i].x << ' ' << controls_[i].y << '\n';
+    out << "opacity " << opacity_ << ' ' << 0.0f << '\n';
+    for (std::size_t i = 0; i < kLooks.size(); ++i) {
+        out << kLooks[i].name << ' ' << controls_[i].x << ' ' << controls_[i].y << '\n';
+        out << kLooks[i].name << ".size " << controls_[i].size << ' ' << 0.0f << '\n';
+        out << kLooks[i].name << ".hidden " << (controls_[i].hidden ? 1 : 0) << ' ' << 0.0f << '\n';
+    }
 }
 
-int TouchControls::controlAt(double x, double y, int guiWidth, int guiHeight) const {
+int TouchControls::controlAt(double x, double y, int guiWidth, int guiHeight, bool includeHidden) const {
     for (std::size_t i = 0; i < controls_.size(); ++i) {
         const Control& c = controls_[i];
+        if (c.hidden && !includeHidden) continue;
         const double half = c.size / 2.0;
         if (std::abs(x - c.x * guiWidth) <= half && std::abs(y - c.y * guiHeight) <= half) return static_cast<int>(i);
     }
@@ -266,11 +315,13 @@ void TouchControls::toggleVisible() {
     save();
 }
 
-void TouchControls::render(GuiGraphics& graphics) const {
+void TouchControls::render(GuiGraphics& graphics, bool editorMode, int selected) const {
     const int width = graphics.guiWidth(), height = graphics.guiHeight();
     if (visible_) {
         for (std::size_t i = 0; i < controls_.size(); ++i) {
         const Control& c = controls_[i];
+        if (c.hidden && !editorMode) continue;
+        const float alpha = opacity_ * (c.hidden ? 0.35f : 1.0f);
         const int cx = static_cast<int>(c.x * width), cy = static_cast<int>(c.y * height);
         bool held = i == kSneak && sneaking_;
         const Finger* stick = nullptr;
@@ -279,7 +330,7 @@ void TouchControls::render(GuiGraphics& graphics) const {
             if (i == kMove) stick = &finger;
             else if (i != kSneak) held = true;
         }
-        drawButton(graphics, cx, cy, c.size, kLooks[i].label, held);
+        drawButton(graphics, cx, cy, c.size, kLooks[i].label, held, alpha);
         if (i == kMove) {
             int kx = cx, ky = cy;
             if (stick != nullptr) {
@@ -287,7 +338,15 @@ void TouchControls::render(GuiGraphics& graphics) const {
                 kx = std::clamp(static_cast<int>(stick->x), cx - reach, cx + reach);
                 ky = std::clamp(static_cast<int>(stick->y), cy - reach, cy + reach);
             }
-            drawButton(graphics, kx, ky, c.size / 3, "", stick != nullptr);
+            drawButton(graphics, kx, ky, c.size / 3, "", stick != nullptr, alpha);
+        }
+        if (editorMode && static_cast<int>(i) == selected) {
+            // The control the Size / Hide buttons act on, outlined so the target is never in doubt.
+            const int half = c.size / 2 + 3;
+            graphics.fill(cx - half, cy - half, cx + half, cy - half + 2, 0xFFFFC94Du);
+            graphics.fill(cx - half, cy + half - 2, cx + half, cy + half, 0xFFFFC94Du);
+            graphics.fill(cx - half, cy - half, cx - half + 2, cy + half, 0xFFFFC94Du);
+            graphics.fill(cx + half - 2, cy - half, cx + half, cy + half, 0xFFFFC94Du);
         }
         }
     }
@@ -376,22 +435,80 @@ bool TouchControls::onClose(double x, double y, int guiWidth) { return x >= guiW
 
 TouchLayoutScreen::TouchLayoutScreen(ScreenNavigator& navigator, TouchControls& controls, const Font& font) : Screen(navigator), controls_(controls), font_(font) {}
 
+namespace {
+
+// The opacity slider runs 0..1; the controls themselves stay between these two opacities.
+double opacityToSlider(float opacity) {
+    return (static_cast<double>(std::clamp(opacity, 0.25f, 1.0f)) - 0.25) / 0.75;
+}
+
+float sliderToOpacity(double value) {
+    return static_cast<float>(0.25 + 0.75 * std::clamp(value, 0.0, 1.0));
+}
+
+}  // namespace
+
 void TouchLayoutScreen::init() {
-    addButton("Reset", Rect{width_ / 2 - 104, height_ / 2, 100, 20}, [this] { controls_.reset(); });
-    addButton("Done", Rect{width_ / 2 + 4, height_ / 2, 100, 20}, [this] { onClose(); });
+    const int cx = width_ / 2, cy = height_ / 2;
+    addButton("Reset", Rect{cx - 104, cy, 100, 20}, [this] {
+        controls_.reset();
+        selected_ = -1;
+        syncEditorWidgets();
+    });
+    addButton("Done", Rect{cx + 4, cy, 100, 20}, [this] { onClose(); });
+    // What happens to the tapped control: resize it, or take it off the screen (it stays reachable here).
+    addButton("Size -", Rect{cx - 104, cy + 24, 66, 20}, [this] { resizeSelected(-4); });
+    addButton("Size +", Rect{cx - 34, cy + 24, 66, 20}, [this] { resizeSelected(4); });
+    toggleButton_ = &addButton("Hide", Rect{cx + 36, cy + 24, 68, 20}, [this] { toggleSelectedHidden(); });
+    snapButton_ = &addButton("Snap: Off", Rect{cx - 104, cy + 48, 100, 20}, [this] {
+        snap_ = !snap_;
+        syncEditorWidgets();
+    });
+    opacitySlider_ = &addSlider(Rect{cx + 4, cy + 48, 100, 20}, opacityToSlider(controls_.opacity()),
+                                [](double value) { return "Opacity " + std::to_string(static_cast<int>(std::lround(sliderToOpacity(value) * 100.0f))) + "%"; },
+                                [this](double value) { controls_.setOpacity(sliderToOpacity(value)); });
+    syncEditorWidgets();
+}
+
+void TouchLayoutScreen::resizeSelected(int delta) {
+    if (selected_ < 0) return;
+    controls_.setSize(selected_, controls_.control(selected_).size + delta);
+}
+
+void TouchLayoutScreen::toggleSelectedHidden() {
+    if (selected_ < 0) return;
+    controls_.setHidden(selected_, !controls_.control(selected_).hidden);
+    syncEditorWidgets();
+}
+
+void TouchLayoutScreen::syncEditorWidgets() {
+    if (toggleButton_ != nullptr) {
+        const bool hidden = selected_ >= 0 && controls_.control(selected_).hidden;
+        toggleButton_->setMessage(hidden ? "Show" : "Hide");
+    }
+    if (snapButton_ != nullptr) snapButton_->setMessage(snap_ ? "Snap: On" : "Snap: Off");
+    if (opacitySlider_ != nullptr) opacitySlider_->syncValue(opacityToSlider(controls_.opacity()));
 }
 
 void TouchLayoutScreen::render(GuiGraphics& graphics, int mouseX, int mouseY, const FrameTime& time) {
     ui().drawBackdrop(graphics, width_, height_, time.deltaTicks);
-    controls_.render(graphics);
+    controls_.render(graphics, true, selected_);
     Screen::render(graphics, mouseX, mouseY, time);
     const char* hint = "Drag the controls where you want them";
     graphics.text(hint, static_cast<float>((width_ - graphics.textWidth(hint)) / 2), static_cast<float>(height_ / 2 - 16), 0xFFFFFFFFu);
+    if (selected_ >= 0) {
+        const std::string label = kLooks[static_cast<std::size_t>(selected_)].name;
+        const std::string text = label + " selected: Size / Hide act on it";
+        graphics.text(text.c_str(), static_cast<float>((width_ - graphics.textWidth(text.c_str())) / 2), static_cast<float>(height_ / 2 + 76), 0xFFFFC94Du);
+    }
 }
 
 bool TouchLayoutScreen::mouseClicked(double x, double y, int button) {
     if (Screen::mouseClicked(x, y, button)) return true;
-    dragged_ = controls_.controlAt(x, y, width_, height_);
+    // Hidden controls can still be tapped here: they are drawn ghosted so they can be moved or shown again.
+    dragged_ = controls_.controlAt(x, y, width_, height_, true);
+    selected_ = dragged_;
+    syncEditorWidgets();
     return dragged_ >= 0;
 }
 
@@ -401,8 +518,15 @@ void TouchLayoutScreen::mouseReleased(double x, double y, int button) {
 }
 
 void TouchLayoutScreen::mouseDragged(double x, double y) {
-    if (dragged_ >= 0) controls_.place(dragged_, static_cast<float>(x / width_), static_cast<float>(y / height_));
-    else Screen::mouseDragged(x, y);
+    if (dragged_ >= 0) {
+        float fx = static_cast<float>(x / width_), fy = static_cast<float>(y / height_);
+        if (snap_) {  // the grid is 1/50 of the screen either way
+            fx = std::round(fx / 0.02f) * 0.02f;
+            fy = std::round(fy / 0.02f) * 0.02f;
+        }
+        controls_.place(dragged_, fx, fy);
+    } else
+        Screen::mouseDragged(x, y);
 }
 
 void TouchLayoutScreen::onClose() {
