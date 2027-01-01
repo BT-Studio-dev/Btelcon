@@ -2542,6 +2542,15 @@ void MultiplayerClient::sendDig(int action, int x, int y, int z, int face) {
     connection_.send(41, w.data);
 }
 
+void MultiplayerClient::sendSignUpdate(int x, int y, int z, bool front, const std::array<std::string, 4>& lines) {
+    if (phase_ != Phase::Play) return;
+    Writer w;
+    w.i64(packBlockPos(x, y, z));
+    w.boolean(front);
+    for (const std::string& line : lines) w.string(line);
+    connection_.send(62, w.data);  // (sign_update)
+}
+
 void MultiplayerClient::sendUseItemOn(int x, int y, int z, int face, double cx, double cy, double cz, bool offHand) {
     if (phase_ != Phase::Play) return;
     Writer w;

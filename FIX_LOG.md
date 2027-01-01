@@ -122,7 +122,9 @@ Raw step logs could not be downloaded from this sandbox (the log host is outside
 
 3. **Port `pauseOnLostFocus`** (named by the CMake-registration run's annotations, in the newly compiled `game_session_f3.cpp:410`): added the `GameOptions` member (default `true`, "F3 + P"), its save/load lines in `game_options.cpp`, and gated `client.cpp`'s existing focus-loss pause (`keyPressed(256)`) on it — mirroring upstream, where the F3 toggle in the ported `game_session_f3.cpp` already expected all three.
 
-Next: re-harvest annotations from the runs of fixes 1–3 (the newly registered files compile for the first time in those runs, and the 40-line annotation cap may hide later errors), and repeat until Android + Linux are green.
+4. **Port the two members the newly registered files expected** (named by the CMake-registration run's annotations on Android clang and Linux GCC alike): `ScreenServices::dataRoot` — member added to `screen_services.hpp` (between `wasmMods` and `assetText`, as upstream) and wired in `client.cpp` (`services.dataRoot = resources.dataRoot();` next to the `wasmMods` assignment), used by `world_type_screens.cpp` to read flat-preset/biome JSON from the game's data folder; and `MultiplayerClient::sendSignUpdate` — declaration and implementation added from upstream (`send(62, …)` sign_update packet: packed block pos, front flag, 4 lines), used by `game_session_signs.cpp` when finishing a sign edit on a server. Without the wiring, `dataRoot` would have compiled but stayed empty and the world-type screens would have read the wrong folder.
+
+Next: re-harvest annotations from the runs of fixes 1–4 (each round compiles more of the port for the first time, and the annotation cap may hide later errors), and repeat until Android + Linux are green.
 
 ## Re-checking this log later
 

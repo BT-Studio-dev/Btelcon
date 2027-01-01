@@ -836,6 +836,7 @@ int Client::run() {
     services.modsDir = modsDir;
     services.mods = modHost;
     services.wasmMods = wasmMods;
+    services.dataRoot = resources.dataRoot();
     services.shaders = &shaderPacks;
     services.graphicsApi = window.graphicsApi();
     services.shadersChanged = applyShaderPack;
