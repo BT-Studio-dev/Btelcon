@@ -11,6 +11,8 @@
           var dark = window.localStorage.getItem('falcon-dark-theme') === '1';
           document.documentElement.dataset.theme = dark ? 'dark' : 'light';
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+          var palette = window.localStorage.getItem('falcon-palette');
+          if (palette) document.documentElement.dataset.palette = palette;
         } catch (e) { /* storage can be disabled */ }
       })();
     </script>

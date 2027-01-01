@@ -7,6 +7,17 @@ import { Avatar } from './Avatar';
 const skinNames = ['Automatic', 'Alex (slim)', 'Ari (slim)', 'Efe (slim)', 'Kai (slim)', 'Makena (slim)', 'Noor (slim)', 'Steve (slim)', 'Sunny (slim)', 'Zuri (slim)',
   'Alex (wide)', 'Ari (wide)', 'Efe (wide)', 'Kai (wide)', 'Makena (wide)', 'Noor (wide)', 'Steve (wide)', 'Sunny (wide)', 'Zuri (wide)'];
 
+const palettes = [
+  { value: 'crimson', label: 'Crimson', color: '#d92b39' },
+  { value: 'embermire', label: 'Embermire', color: '#d96a26' },
+  { value: 'velvet-rose', label: 'Velvet Rose', color: '#c2447d' },
+  { value: 'mistwave', label: 'Mistwave', color: '#2f6fd0' },
+  { value: 'glacier', label: 'Glacier', color: '#1593ad' },
+  { value: 'verdant', label: 'Verdant', color: '#3d8b4f' },
+  { value: 'urban-ash', label: 'Urban Ash', color: '#64798c' },
+  { value: 'forest-dawn', label: 'Forest Dawn', color: '#4a7d5c' },
+];
+
 function Row({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <div className="setting">
@@ -55,6 +66,23 @@ export function SettingsPage({ state }: { state: LauncherState }) {
         )}
         <Row title="Dark theme" description="Use dark surfaces in the launcher and on Android.">
           <Switch label="Dark theme" checked={state.settings.darkTheme ?? false} onChange={(value) => void call('setSetting', { key: 'darkTheme', value })} />
+        </Row>
+        <Row title="Color theme" description="Launcher colors, in light and dark. Crimson is the Btelcon red.">
+          <div className="palette-row" role="radiogroup" aria-label="Color theme">
+            {palettes.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                role="radio"
+                aria-checked={(state.settings.palette ?? 'crimson') === p.value}
+                className={`palette-chip ${(state.settings.palette ?? 'crimson') === p.value ? 'active' : ''}`}
+                onClick={() => void call('setSetting', { key: 'palette', value: p.value })}
+              >
+                <span className="palette-dot" style={{ background: p.color }} aria-hidden="true" />
+                {p.label}
+              </button>
+            ))}
+          </div>
         </Row>
       </section>
 

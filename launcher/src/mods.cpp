@@ -165,7 +165,7 @@ std::string Modrinth::searchUrl(const ModQuery& q, const std::string& projectTyp
                                                    {"facets", facets.dump()},
                                                    {"limit", std::to_string(limit)},
                                                    {"offset", std::to_string(offset)},
-                                                   {"index", q.text.empty() ? "downloads" : "relevance"}});
+                                                   {"index", (q.sort == "downloads" || q.sort == "relevance" || q.sort == "follows" || q.sort == "newest" || q.sort == "updated") ? q.sort : (q.text.empty() ? "downloads" : "relevance")}});
 }
 
 std::string Modrinth::versionsUrl(const std::string& projectId, const std::string& gameVersion, const std::string& loader) const {
@@ -302,6 +302,33 @@ Result<ModSearchPage> Modrinth::searchWorlds(const ModQuery& query) {
     return page;
 }
 
+Result<ModProject> Modrinth::project(const std::string& idOrSlug) {
+    using R = Result<ModProject>;
+    if (!isProjectId(idOrSlug)) return R::fail("bad_project", "That is not a Modrinth project id or slug.");
+    const HttpResponse r = http_.get(apiBase_ + "/v2/project/" + idOrSlug, {{"Accept", "application/json"}});
+    if (!r.ok()) return httpFailure<ModProject>(r, "the project");
+    const json j = json::parse(r.body, nullptr, false);
+    if (!j.is_object()) return R::fail("bad_reply", "Modrinth's answer was not a project.");
+    ModProject project;
+    project.id = stringOf(j, "id");
+    project.slug = stringOf(j, "slug");
+    project.title = stringOf(j, "title");
+    project.projectType = stringOf(j, "project_type");
+    project.description = stringOf(j, "description");
+    project.iconUrl = iconOf(j);
+    project.rawIconUrl = stringOf(j, "icon_url");
+    if (project.rawIconUrl == project.iconUrl) project.rawIconUrl.clear();
+    if (j.contains("downloads") && j["downloads"].is_number_integer()) project.downloads = j["downloads"].get<std::int64_t>();
+    const char* categoryKey = j.contains("display_categories") && j["display_categories"].is_array() ? "display_categories" : "categories";
+    if (j.contains(categoryKey) && j[categoryKey].is_array()) {
+        for (const json& c : j[categoryKey]) {
+            if (c.is_string() && project.categories.size() < 8) project.categories.push_back(c.get<std::string>());
+        }
+    }
+    if (!isProjectId(project.id) || project.title.empty()) return R::fail("bad_reply", "Modrinth's answer was not a project.");
+    return R::success(std::move(project));
+}
+
 std::string Modrinth::searchShadersUrl(const ShaderQuery& q) const {
     // Unlike mods, shader projects are not filed under a Minecraft version in Modrinth's catalogue: filtering by
     // "versions:26.4" made the Shaders page empty. installShaderTask already picks the newest file of any version.
@@ -312,7 +339,7 @@ std::string Modrinth::searchShadersUrl(const ShaderQuery& q) const {
                                                    {"facets", facets.dump()},
                                                    {"limit", std::to_string(limit)},
                                                    {"offset", std::to_string(offset)},
-                                                   {"index", q.text.empty() ? "downloads" : "relevance"}});
+                                                   {"index", (q.sort == "downloads" || q.sort == "relevance" || q.sort == "follows" || q.sort == "newest" || q.sort == "updated") ? q.sort : (q.text.empty() ? "downloads" : "relevance")}});
 }
 
 Result<ShaderSearchPage> Modrinth::parseShaderSearch(const std::string& text) {

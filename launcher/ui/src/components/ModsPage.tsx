@@ -13,6 +13,14 @@ const loaders = [
   { value: 'quilt', label: 'Quilt' },
 ];
 
+const sorts = [
+  { value: '', label: 'Sort: best match' },
+  { value: 'downloads', label: 'Sort: most downloads' },
+  { value: 'follows', label: 'Sort: most followers' },
+  { value: 'newest', label: 'Sort: newest' },
+  { value: 'updated', label: 'Sort: recently updated' },
+];
+
 function ModCard({ hit, state, onInstall, failure, pending }: { hit: ModHit; state: LauncherState; onInstall: (hit: ModHit) => void; failure?: string; pending?: boolean }) {
   const installed = state.mods.installed[hit.projectId];
   const busy = pending || state.mods.busy[hit.projectId];
@@ -84,6 +92,8 @@ function JavaModNotice() {
 export function ModsPage({ state }: { state: LauncherState }) {
   const [text, setText] = useState('');
   const [loader, setLoader] = useState('');
+  const [version, setVersion] = useState(state.mods.gameVersion);
+  const [sort, setSort] = useState('');
   const [hits, setHits] = useState<ModHit[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -92,7 +102,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const latest = useRef(0);
 
-  const search = useCallback((query: string, loaderValue: string, offset: number) => {
+  const search = useCallback((query: string, loaderValue: string, offset: number, gameVersionValue: string, sortValue: string) => {
     const mine = ++latest.current;
     setLoading(true);
     setError(null);
@@ -102,7 +112,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
       setLoading(false);
       setError({ code: 'network', message: 'The search took too long. Check your connection and try again.' });
     }, 45000);
-    call<ModSearchResult>('searchMods', { query, loader: loaderValue, offset })
+    call<ModSearchResult>('searchMods', { query, loader: loaderValue, offset, gameVersion: gameVersionValue, sort: sortValue })
       .then((result) => {
         window.clearTimeout(gaveUp);
         if (mine !== latest.current || result.superseded) return;
@@ -120,9 +130,9 @@ export function ModsPage({ state }: { state: LauncherState }) {
 
   // The first look is the most downloaded mods; after that a search runs when the player stops typing (or changes the loader).
   useEffect(() => {
-    const timer = window.setTimeout(() => search(text.trim(), loader, 0), text === '' ? 0 : 350);
+    const timer = window.setTimeout(() => search(text.trim(), loader, 0, version, sort), text === '' ? 0 : 350);
     return () => window.clearTimeout(timer);
-  }, [text, loader, search]);
+  }, [text, loader, version, sort, search]);
 
   const install = (hit: ModHit) => {
     // Mark it before the native side answers, so a second click cannot produce "already being installed".
@@ -177,13 +187,24 @@ export function ModsPage({ state }: { state: LauncherState }) {
               </option>
             ))}
           </select>
+          <select className="select" value={version} onChange={(event) => setVersion(event.target.value)} aria-label="Game version">
+            <option value="">All versions</option>
+            <option value={state.mods.gameVersion}>Minecraft {state.mods.gameVersion}</option>
+          </select>
+          <select className="select" value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort by">
+            {sorts.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
         </section>
 
         <p className="muted page-note">
           Mods come from <strong>Modrinth</strong> and are saved as .jar files in <span className="path">{state.mods.dir}</span>. The game’s JVM supports Fabric and Quilt start-up code within its documented limits; Mixins are read, never applied.
         </p>
 
-        {error && <ErrorCard error={error} onRetry={() => search(text.trim(), loader, 0)} />}
+        {error && <ErrorCard error={error} onRetry={() => search(text.trim(), loader, 0, version, sort)} />}
 
         {hits.length > 0 && (
           <ul className="content-list">
@@ -201,7 +222,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
         {!loading && !error && hits.length === 0 && <div className="list-status">No mods found{text ? ` for “${text}”` : ''}.</div>}
         {!loading && more && (
           <div className="btn-row list-more">
-            <button className="btn" onClick={() => search(text.trim(), loader, hits.length)}>
+            <button className="btn" onClick={() => search(text.trim(), loader, hits.length, version, sort)}>
               Show more
             </button>
           </div>

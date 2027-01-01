@@ -30,6 +30,7 @@ struct ModQuery {
     std::string text;         // empty: the most downloaded
     std::string gameVersion;  // "26.3": only mods that list it
     std::string loader;       // "", "fabric", "forge", "neoforge" or "quilt"
+    std::string sort;         // "", "relevance", "downloads", "follows", "newest" or "updated" (the search order)
     int offset = 0;
     int limit = 20;
 };
@@ -45,6 +46,8 @@ struct ModFile {
 // A project as Modrinth describes it.
 struct ModProject {
     std::string id, slug, title, iconUrl, rawIconUrl;
+    std::string projectType, description;
+    std::int64_t downloads = 0;
     std::vector<std::string> categories;  // every category it is filed under, the extra ones too
 };
 
@@ -63,6 +66,7 @@ struct ShaderSearchPage {
 struct ShaderQuery {
     std::string text;         // empty: the most downloaded
     std::string gameVersion;  // kept for callers/tests; shader projects are not version-filtered on Modrinth
+    std::string sort;         // the search order, as ModQuery::sort
     int offset = 0;
     int limit = 20;
 };
@@ -82,6 +86,8 @@ public:
     // The Resource Packs and Saves pages: the same search, filed under the other project types.
     [[nodiscard]] Result<ModSearchPage> searchPacks(const ModQuery& query);
     [[nodiscard]] Result<ModSearchPage> searchWorlds(const ModQuery& query);
+    // One project by its Modrinth id or slug (the Search by ID page), whatever type it is.
+    [[nodiscard]] Result<ModProject> project(const std::string& idOrSlug);
     // The pictures as "data:image/...;base64,..." addresses (the page may not load anything from the network itself), in the order of `urls`; "" where there is none. Fetched side by side, remembered.
     // When `fallbackUrls` has an entry at the same index, it is tried if the preferred picture cannot be fetched or decoded.
     [[nodiscard]] std::vector<std::string> icons(const std::vector<std::string>& urls, const std::vector<std::string>& fallbackUrls = {});

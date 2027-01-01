@@ -124,7 +124,7 @@ export interface LauncherState {
     version: string;
     data: boolean;
   };
-  settings: { keepOpen: boolean; autoUpdate: boolean; darkTheme: boolean; defaultSkin: number };
+  settings: { keepOpen: boolean; autoUpdate: boolean; darkTheme: boolean; palette: string; defaultSkin: number };
   mods: { dir: string; gameVersion: string; installed: Record<string, InstalledMod>; busy: Record<string, string> };
   shaders: { dir: string; gameVersion: string; installed: Record<string, ShaderPackInfo>; busy: Record<string, string>; enabled: string };
   resourcepacks: { dir: string; gameVersion: string; installed: Record<string, InstalledResourcePack>; busy: Record<string, string>; enabled: string[] };

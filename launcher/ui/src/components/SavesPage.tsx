@@ -47,6 +47,14 @@ function WorldListingCard({ listing, onInstall, busy }: WorldListingCardProps) {
   );
 }
 
+const sorts = [
+  { value: '', label: 'Sort: best match' },
+  { value: 'downloads', label: 'Sort: most downloads' },
+  { value: 'follows', label: 'Sort: most followers' },
+  { value: 'newest', label: 'Sort: newest' },
+  { value: 'updated', label: 'Sort: recently updated' },
+];
+
 export function SavesPage({ state }: { state: LauncherState }) {
   const [text, setText] = useState('');
   const [listings, setListings] = useState<ModHit[]>([]);
@@ -55,6 +63,8 @@ export function SavesPage({ state }: { state: LauncherState }) {
   const [error, setError] = useState<{ code?: string; message?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [version, setVersion] = useState(state.app.gameVersion);
+  const [sort, setSort] = useState('');
   const latest = useRef(0);
   // A state from an older native side (or a half-written one) may lack `worlds`: never let that blank the launcher.
   const worlds: LauncherState['worlds'] = state.worlds ?? { dir: '', busy: {}, installed: [] };
@@ -62,7 +72,7 @@ export function SavesPage({ state }: { state: LauncherState }) {
   const busy = worlds.busy ?? {};
 
   // Modrinth answers one page at a time, so "Show more" asks for the page starting at what is already shown.
-  const search = useCallback((query: string, offset: number) => {
+  const search = useCallback((query: string, offset: number, gameVersionValue: string, sortValue: string) => {
     const mine = ++latest.current;
     setLoading(true);
     setError(null);
@@ -72,7 +82,7 @@ export function SavesPage({ state }: { state: LauncherState }) {
       setLoading(false);
       setError({ code: 'network', message: 'The search took too long. Check your connection and try again.' });
     }, 45000);
-    call<ModSearchResult>('searchWorlds', { query, offset })
+    call<ModSearchResult>('searchWorlds', { query, offset, gameVersion: gameVersionValue, sort: sortValue })
       .then((result) => {
         window.clearTimeout(gaveUp);
         if (mine !== latest.current || result.superseded) return;
@@ -89,9 +99,9 @@ export function SavesPage({ state }: { state: LauncherState }) {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => search(text.trim(), 0), text === '' ? 0 : 350);
+    const timer = window.setTimeout(() => search(text.trim(), 0, version, sort), text === '' ? 0 : 350);
     return () => window.clearTimeout(timer);
-  }, [text, search]);
+  }, [text, version, sort, search]);
 
   const clearPending = (projectId: string) =>
     setPending((previous) => {
@@ -150,6 +160,17 @@ export function SavesPage({ state }: { state: LauncherState }) {
               aria-label="Search worlds"
             />
           </label>
+          <select className="select" value={version} onChange={(event) => setVersion(event.target.value)} aria-label="Game version">
+            <option value="">All versions</option>
+            <option value={state.app.gameVersion}>Minecraft {state.app.gameVersion}</option>
+          </select>
+          <select className="select" value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort by">
+            {sorts.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
         </section>
 
         <p className="muted page-note">
@@ -161,7 +182,7 @@ export function SavesPage({ state }: { state: LauncherState }) {
             {notice}
           </div>
         )}
-        {error && <ErrorCard error={error} onRetry={() => search(text.trim(), 0)} />}
+        {error && <ErrorCard error={error} onRetry={() => search(text.trim(), 0, version, sort)} />}
 
         {installed.length > 0 && (
           <>
@@ -200,7 +221,7 @@ export function SavesPage({ state }: { state: LauncherState }) {
         {!loading && !error && listings.length === 0 && <div className="list-status">{`No worlds found${text ? ` for “${text}”` : ''}.`}</div>}
         {!loading && more && (
           <div className="btn-row list-more">
-            <button className="btn" onClick={() => search(text.trim(), listings.length)}>
+            <button className="btn" onClick={() => search(text.trim(), listings.length, version, sort)}>
               Show more
             </button>
           </div>

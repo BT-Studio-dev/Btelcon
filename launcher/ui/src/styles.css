@@ -418,3 +418,219 @@ p { line-height: 1.55; }
   .mod, .shader-pack { flex-wrap: wrap; }
   .mod-action, .shader-action { flex-direction: row; align-items: center; width: 100%; justify-content: flex-end; }
 }
+
+/* Color themes (Settings): one accent family per theme, composed with light/dark above. Crimson is the default (:root). */
+:root[data-palette='embermire'] {
+  --line: rgba(168, 74, 18, 0.14);
+  --line-2: rgba(168, 74, 18, 0.24);
+  --line-3: rgba(168, 74, 18, 0.38);
+  --crimson: #a84a12;
+  --crimson-deep: #8a3a0e;
+  --brand: #d96a26;
+  --brand-btn: #c95e1e;
+  --brand-btn-hover: #b05316;
+  --brand-soft: rgba(217, 106, 38, 0.12);
+  --chip-bg: rgba(217, 106, 38, 0.12);
+  --chip-text: #a84a12;
+  --logo-border: rgba(168, 74, 18, 0.18);
+}
+:root[data-theme='dark'][data-palette='embermire'] {
+  --line: rgba(224, 127, 58, 0.14);
+  --line-2: rgba(224, 127, 58, 0.24);
+  --line-3: rgba(224, 127, 58, 0.38);
+  --crimson: #c25e1e;
+  --crimson-deep: #8a3a0e;
+  --brand: #e07f3a;
+  --brand-btn: #d96a26;
+  --brand-btn-hover: #eb8f4d;
+  --brand-soft: rgba(224, 127, 58, 0.18);
+  --chip-bg: rgba(224, 127, 58, 0.18);
+  --chip-text: #e07f3a;
+  --logo-border: rgba(224, 127, 58, 0.25);
+}
+:root[data-palette='velvet-rose'] {
+  --line: rgba(151, 48, 94, 0.14);
+  --line-2: rgba(151, 48, 94, 0.24);
+  --line-3: rgba(151, 48, 94, 0.38);
+  --crimson: #97305e;
+  --crimson-deep: #7a234a;
+  --brand: #c2447d;
+  --brand-btn: #b03868;
+  --brand-btn-hover: #9c2c58;
+  --brand-soft: rgba(194, 68, 125, 0.12);
+  --chip-bg: rgba(194, 68, 125, 0.12);
+  --chip-text: #97305e;
+  --logo-border: rgba(151, 48, 94, 0.18);
+}
+:root[data-theme='dark'][data-palette='velvet-rose'] {
+  --line: rgba(212, 90, 146, 0.14);
+  --line-2: rgba(212, 90, 146, 0.24);
+  --line-3: rgba(212, 90, 146, 0.38);
+  --crimson: #b03a6d;
+  --crimson-deep: #7a234a;
+  --brand: #d45a92;
+  --brand-btn: #c2447d;
+  --brand-btn-hover: #dd6ea4;
+  --brand-soft: rgba(212, 90, 146, 0.18);
+  --chip-bg: rgba(212, 90, 146, 0.18);
+  --chip-text: #d45a92;
+  --logo-border: rgba(212, 90, 146, 0.25);
+}
+:root[data-palette='mistwave'] {
+  --line: rgba(31, 79, 150, 0.14);
+  --line-2: rgba(31, 79, 150, 0.24);
+  --line-3: rgba(31, 79, 150, 0.38);
+  --crimson: #1f4f96;
+  --crimson-deep: #173e75;
+  --brand: #2f6fd0;
+  --brand-btn: #2863bb;
+  --brand-btn-hover: #2154a0;
+  --brand-soft: rgba(47, 111, 208, 0.12);
+  --chip-bg: rgba(47, 111, 208, 0.12);
+  --chip-text: #1f4f96;
+  --logo-border: rgba(31, 79, 150, 0.18);
+}
+:root[data-theme='dark'][data-palette='mistwave'] {
+  --line: rgba(91, 143, 224, 0.14);
+  --line-2: rgba(91, 143, 224, 0.24);
+  --line-3: rgba(91, 143, 224, 0.38);
+  --crimson: #2f6fd0;
+  --crimson-deep: #173e75;
+  --brand: #5b8fe0;
+  --brand-btn: #3f7ad6;
+  --brand-btn-hover: #6ea3ea;
+  --brand-soft: rgba(91, 143, 224, 0.18);
+  --chip-bg: rgba(91, 143, 224, 0.18);
+  --chip-text: #5b8fe0;
+  --logo-border: rgba(91, 143, 224, 0.25);
+}
+:root[data-palette='glacier'] {
+  --line: rgba(15, 107, 125, 0.14);
+  --line-2: rgba(15, 107, 125, 0.24);
+  --line-3: rgba(15, 107, 125, 0.38);
+  --crimson: #0f6b7d;
+  --crimson-deep: #0b5462;
+  --brand: #1593ad;
+  --brand-btn: #128298;
+  --brand-btn-hover: #0f6f83;
+  --brand-soft: rgba(21, 147, 173, 0.12);
+  --chip-bg: rgba(21, 147, 173, 0.12);
+  --chip-text: #0f6b7d;
+  --logo-border: rgba(15, 107, 125, 0.18);
+}
+:root[data-theme='dark'][data-palette='glacier'] {
+  --line: rgba(63, 178, 201, 0.14);
+  --line-2: rgba(63, 178, 201, 0.24);
+  --line-3: rgba(63, 178, 201, 0.38);
+  --crimson: #1593ad;
+  --crimson-deep: #0b5462;
+  --brand: #3fb2c9;
+  --brand-btn: #1593ad;
+  --brand-btn-hover: #57c3d9;
+  --brand-soft: rgba(63, 178, 201, 0.18);
+  --chip-bg: rgba(63, 178, 201, 0.18);
+  --chip-text: #3fb2c9;
+  --logo-border: rgba(63, 178, 201, 0.25);
+}
+:root[data-palette='verdant'] {
+  --line: rgba(39, 105, 58, 0.14);
+  --line-2: rgba(39, 105, 58, 0.24);
+  --line-3: rgba(39, 105, 58, 0.38);
+  --crimson: #27693a;
+  --crimson-deep: #1e542e;
+  --brand: #3d8b4f;
+  --brand-btn: #337a44;
+  --brand-btn-hover: #2a683a;
+  --brand-soft: rgba(61, 139, 79, 0.12);
+  --chip-bg: rgba(61, 139, 79, 0.12);
+  --chip-text: #27693a;
+  --logo-border: rgba(39, 105, 58, 0.18);
+}
+:root[data-theme='dark'][data-palette='verdant'] {
+  --line: rgba(93, 168, 115, 0.14);
+  --line-2: rgba(93, 168, 115, 0.24);
+  --line-3: rgba(93, 168, 115, 0.38);
+  --crimson: #3d8b4f;
+  --crimson-deep: #1e542e;
+  --brand: #5da873;
+  --brand-btn: #3d8b4f;
+  --brand-btn-hover: #76bd8d;
+  --brand-soft: rgba(93, 168, 115, 0.18);
+  --chip-bg: rgba(93, 168, 115, 0.18);
+  --chip-text: #5da873;
+  --logo-border: rgba(93, 168, 115, 0.25);
+}
+:root[data-palette='urban-ash'] {
+  --line: rgba(69, 88, 106, 0.14);
+  --line-2: rgba(69, 88, 106, 0.24);
+  --line-3: rgba(69, 88, 106, 0.38);
+  --crimson: #45586a;
+  --crimson-deep: #364654;
+  --brand: #64798c;
+  --brand-btn: #576a7b;
+  --brand-btn-hover: #49596a;
+  --brand-soft: rgba(100, 121, 140, 0.12);
+  --chip-bg: rgba(100, 121, 140, 0.12);
+  --chip-text: #45586a;
+  --logo-border: rgba(69, 88, 106, 0.18);
+}
+:root[data-theme='dark'][data-palette='urban-ash'] {
+  --line: rgba(139, 160, 179, 0.14);
+  --line-2: rgba(139, 160, 179, 0.24);
+  --line-3: rgba(139, 160, 179, 0.38);
+  --crimson: #64798c;
+  --crimson-deep: #364654;
+  --brand: #8ba0b3;
+  --brand-btn: #64798c;
+  --brand-btn-hover: #a3b5c6;
+  --brand-soft: rgba(139, 160, 179, 0.18);
+  --chip-bg: rgba(139, 160, 179, 0.18);
+  --chip-text: #8ba0b3;
+  --logo-border: rgba(139, 160, 179, 0.25);
+}
+:root[data-palette='forest-dawn'] {
+  --line: rgba(51, 89, 63, 0.14);
+  --line-2: rgba(51, 89, 63, 0.24);
+  --line-3: rgba(51, 89, 63, 0.38);
+  --crimson: #33593f;
+  --crimson-deep: #284633;
+  --brand: #4a7d5c;
+  --brand-btn: #3f6d4f;
+  --brand-btn-hover: #355c43;
+  --brand-soft: rgba(74, 125, 92, 0.12);
+  --chip-bg: rgba(74, 125, 92, 0.12);
+  --chip-text: #33593f;
+  --logo-border: rgba(51, 89, 63, 0.18);
+}
+:root[data-theme='dark'][data-palette='forest-dawn'] {
+  --line: rgba(109, 163, 130, 0.14);
+  --line-2: rgba(109, 163, 130, 0.24);
+  --line-3: rgba(109, 163, 130, 0.38);
+  --crimson: #4a7d5c;
+  --crimson-deep: #284633;
+  --brand: #6da382;
+  --brand-btn: #4a7d5c;
+  --brand-btn-hover: #87b598;
+  --brand-soft: rgba(109, 163, 130, 0.18);
+  --chip-bg: rgba(109, 163, 130, 0.18);
+  --chip-text: #6da382;
+  --logo-border: rgba(109, 163, 130, 0.25);
+}
+.palette-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.palette-chip { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
+.palette-chip:hover { background: var(--panel-3); }
+.palette-chip.active { border-color: var(--brand); background: var(--brand-soft); color: var(--text); }
+.palette-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.15); flex: none; }
+
+.tour-backdrop { position: fixed; inset: 0; background: rgba(10, 8, 12, 0.55); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 20px; }
+.tour-card { background: var(--panel); color: var(--text); border: 1px solid var(--line-2); border-radius: 18px; max-width: 440px; width: 100%; padding: 28px; text-align: center; cursor: pointer; }
+.tour-icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 16px; background: var(--brand-soft); color: var(--brand); display: flex; align-items: center; justify-content: center; }
+.tour-card h2 { margin: 0 0 8px; font-size: 21px; }
+.tour-card p { margin: 0; color: var(--text-2); line-height: 1.55; }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 22px; }
+.tour-dots { display: flex; gap: 6px; }
+.tour-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-3); }
+.tour-dot.active { background: var(--brand); }
+.tour-actions { display: flex; gap: 8px; }
+.tour-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 18px; }
+.tour-mini { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: var(--chip-bg); color: var(--chip-text); font-size: 11.5px; font-weight: 600; }

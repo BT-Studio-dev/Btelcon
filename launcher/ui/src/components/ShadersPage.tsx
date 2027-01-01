@@ -93,6 +93,14 @@ function ShaderListingCard({ listing, onInstall, busy }: ShaderListingCardProps)
   );
 }
 
+const sorts = [
+  { value: '', label: 'Sort: best match' },
+  { value: 'downloads', label: 'Sort: most downloads' },
+  { value: 'follows', label: 'Sort: most followers' },
+  { value: 'newest', label: 'Sort: newest' },
+  { value: 'updated', label: 'Sort: recently updated' },
+];
+
 export function ShadersPage({ state }: { state: LauncherState }) {
   const [text, setText] = useState('');
   const [tab, setTab] = useState<'installed' | 'modrinth'>('installed');
@@ -102,6 +110,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
   const [error, setError] = useState<{ code?: string; message?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [sort, setSort] = useState('');
   const latest = useRef(0);
   // A state from an older native side (or a half-written one) may lack `shaders`: never let that blank the launcher.
   const shaders: LauncherState['shaders'] = state.shaders ?? { dir: '', gameVersion: '', installed: {}, busy: {}, enabled: '' };
@@ -109,7 +118,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
   const busy = shaders.busy ?? {};
 
   // Modrinth answers one page at a time, so "Show more" asks for the page starting at what is already shown.
-  const search = useCallback((query: string, offset: number) => {
+  const search = useCallback((query: string, offset: number, sortValue: string) => {
     const mine = ++latest.current;
     setLoading(true);
     setError(null);
@@ -119,7 +128,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
       setLoading(false);
       setError({ code: 'network', message: 'The search took too long. Check your connection and try again.' });
     }, 45000);
-    call<ShaderSearchResult>('searchShaders', { query, offset })
+    call<ShaderSearchResult>('searchShaders', { query, offset, sort: sortValue })
       .then((result) => {
         window.clearTimeout(gaveUp);
         if (mine !== latest.current || result.superseded) return;
@@ -136,9 +145,9 @@ export function ShadersPage({ state }: { state: LauncherState }) {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => search(text.trim(), 0), text === '' ? 0 : 350);
+    const timer = window.setTimeout(() => search(text.trim(), 0, sort), text === '' ? 0 : 350);
     return () => window.clearTimeout(timer);
-  }, [text, search]);
+  }, [text, sort, search]);
 
   const clearPending = (projectId: string) =>
     setPending((previous) => {
@@ -215,6 +224,13 @@ export function ShadersPage({ state }: { state: LauncherState }) {
               />
             </label>
           )}
+          <select className="select" value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort by">
+            {sorts.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
         </section>
 
         <p className="muted page-note">
@@ -226,7 +242,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
             {notice}
           </div>
         )}
-        {error && <ErrorCard error={error} onRetry={() => search(text.trim(), 0)} />}
+        {error && <ErrorCard error={error} onRetry={() => search(text.trim(), 0, sort)} />}
 
         {tab === 'installed' && installedPacks.length > 0 && (
           <ul className="content-list">
@@ -262,7 +278,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
         )}
         {!loading && tab === 'modrinth' && more && (
           <div className="btn-row list-more">
-            <button className="btn" onClick={() => search(text.trim(), listings.length)}>
+            <button className="btn" onClick={() => search(text.trim(), listings.length, sort)}>
               Show more
             </button>
           </div>

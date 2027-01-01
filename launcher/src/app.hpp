@@ -103,14 +103,14 @@ private:
     void enqueueMods(std::function<void()> task, const nlohmann::json& id = {}, std::function<void()> cleanup = {});
     void modsLoop();
     void answerLater(const nlohmann::json& id, bool ok, const nlohmann::json& resultOrError);
-    void searchModsTask(const nlohmann::json& id, int generation, std::string text, std::string loader, int offset);
+    void searchModsTask(const nlohmann::json& id, int generation, std::string text, std::string loader, int offset, std::string gameVersion, std::string sort);
     void installModTask(const nlohmann::json& id, std::string projectId, std::string title, std::string loader);
     // Shader packs
-    void searchShadersTask(const nlohmann::json& id, int generation, std::string text, int offset);
+    void searchShadersTask(const nlohmann::json& id, int generation, std::string text, int offset, std::string sort);
     void installShaderTask(const nlohmann::json& id, std::string projectId, std::string title);
     void removeShaderTask(const nlohmann::json& id, std::string packId);
     // Resource packs (the client's <game>/resourcepacks folder, switched on through falcon_options.txt)
-    void searchPacksTask(const nlohmann::json& id, int generation, std::string text, int offset);
+    void searchPacksTask(const nlohmann::json& id, int generation, std::string text, int offset, std::string gameVersion, std::string sort);
     void installResourcePackTask(const nlohmann::json& id, std::string projectId, std::string title);
     void removeResourcePackTask(const nlohmann::json& id, std::string packId);
     [[nodiscard]] nlohmann::json mockShaderSearch(const std::string& text, int offset, int limit) const;
@@ -129,7 +129,8 @@ private:
     [[nodiscard]] std::filesystem::path resourcepacksDir() const;
     [[nodiscard]] std::filesystem::path resourcepacksIndexFile() const;
     // Worlds, for the Saves page: downloaded into the client's saves folder, listed from what is there.
-    void searchWorldsTask(const nlohmann::json& id, int generation, std::string text, int offset);
+    void searchWorldsTask(const nlohmann::json& id, int generation, std::string text, int offset, std::string gameVersion, std::string sort);
+    void getProjectTask(const nlohmann::json& id, std::string query);
     void installWorldTask(const nlohmann::json& id, std::string projectId, std::string title);
     [[nodiscard]] nlohmann::json loadInstalledWorlds() const;
     [[nodiscard]] std::filesystem::path savesDir() const;

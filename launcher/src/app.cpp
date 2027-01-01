@@ -252,6 +252,16 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
             if (bar == std::string::npos) break;
             at = bar + 1;
         }
+        // The launcher color theme (Settings), kept to the named palettes the UI offers.
+        std::string palette = "crimson";
+        {
+            const json savedPalette = loadConfig().value("palette", json("crimson"));
+            if (savedPalette.is_string()) palette = savedPalette.get<std::string>();
+            static const char* paletteChoices[] = {"crimson", "embermire", "velvet-rose", "mistwave", "glacier", "verdant", "urban-ash", "forest-dawn"};
+            bool paletteKnown = false;
+            for (const char* choice : paletteChoices) paletteKnown = paletteKnown || palette == choice;
+            if (!paletteKnown) palette = "crimson";
+        }
         const int savedSkin = gameOptions.getInt("defaultSkin", -1);
         defaultSkin = savedSkin >= -1 && savedSkin <= 17 ? savedSkin : -1;
     }
@@ -267,7 +277,7 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
                   {"auth", {{"configured", auth_.configured() || mock}, {"status", "signedOut"}, {"message", ""}, {"error", nullptr}}},
                   {"account", nullptr},
                   {"game", {{"status", "unknown"}, {"phase", ""}, {"label", ""}, {"done", 0}, {"total", 0}, {"error", nullptr}, {"version", options_.gameVersion}, {"data", mock || usableGameData().has_value()}}},
-                  {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"darkTheme", !mock && loadConfig().value("darkTheme", false)}, {"fullscreen", false}, {"vsync", true}, {"defaultSkin", defaultSkin}}},
+                  {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"darkTheme", !mock && loadConfig().value("darkTheme", false)}, {"palette", palette}, {"fullscreen", false}, {"vsync", true}, {"defaultSkin", defaultSkin}}},
                   {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}}},
                   {"shaders", {{"dir", narrow(shaderpacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", enabledShader}}},
                   {"resourcepacks", {{"dir", narrow(resourcepacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", json(enabledPacks)}}},
@@ -546,9 +556,11 @@ std::string App::handleMessage(const std::string& message) {
     if (method == "searchMods") {
         const std::string text = stringParam(params, "query");
         const std::string loader = stringParam(params, "loader");
+        const std::string gameVersion = params.is_object() && params.contains("gameVersion") && params["gameVersion"].is_string() ? params["gameVersion"].get<std::string>() : options_.gameVersion;
+        const std::string sort = stringParam(params, "sort");
         const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
         const int generation = ++modsSearchGeneration_;
-        enqueueMods([this, id, generation, text, loader, offset] { searchModsTask(id, generation, text, loader, offset); }, id);
+        enqueueMods([this, id, generation, text, loader, offset, gameVersion, sort] { searchModsTask(id, generation, text, loader, offset, gameVersion, sort); }, id);
         return {};  // (the answer comes through hooks_.emit when the network has answered)
     }
     if (method == "installMod") {
@@ -568,8 +580,9 @@ std::string App::handleMessage(const std::string& message) {
     if (method == "searchShaders") {
         const std::string text = stringParam(params, "query");
         const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
+        const std::string sort = stringParam(params, "sort");
         const int generation = ++shadersSearchGeneration_;
-        enqueueMods([this, id, generation, text, offset] { searchShadersTask(id, generation, text, offset); }, id);
+        enqueueMods([this, id, generation, text, offset, sort] { searchShadersTask(id, generation, text, offset, sort); }, id);
         return {};  // (the answer comes through hooks_.emit when the network has answered)
     }
     if (method == "installShader") {
@@ -585,11 +598,18 @@ std::string App::handleMessage(const std::string& message) {
                     [this, projectId] { mutate([&](json& s) { s["shaders"]["busy"].erase(projectId); }); });
         return {};
     }
+    if (method == "getProject") {
+        const std::string query = stringParam(params, "id").substr(0, 64);
+        enqueueMods([this, id, query] { getProjectTask(id, query); }, id);
+        return {};
+    }
     if (method == "searchResourcePacks") {
         const std::string text = stringParam(params, "query");
         const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
+        const std::string gameVersion = params.is_object() && params.contains("gameVersion") && params["gameVersion"].is_string() ? params["gameVersion"].get<std::string>() : options_.gameVersion;
+        const std::string sort = stringParam(params, "sort");
         const int generation = ++packsSearchGeneration_;
-        enqueueMods([this, id, generation, text, offset] { searchPacksTask(id, generation, text, offset); }, id);
+        enqueueMods([this, id, generation, text, offset, gameVersion, sort] { searchPacksTask(id, generation, text, offset, gameVersion, sort); }, id);
         return {};  // (the answer comes through hooks_.emit when the network has answered)
     }
     if (method == "installResourcePack") {
@@ -636,8 +656,10 @@ std::string App::handleMessage(const std::string& message) {
     if (method == "searchWorlds") {
         const std::string text = stringParam(params, "query");
         const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
+        const std::string gameVersion = params.is_object() && params.contains("gameVersion") && params["gameVersion"].is_string() ? params["gameVersion"].get<std::string>() : options_.gameVersion;
+        const std::string sort = stringParam(params, "sort");
         const int generation = ++worldsSearchGeneration_;
-        enqueueMods([this, id, generation, text, offset] { searchWorldsTask(id, generation, text, offset); }, id);
+        enqueueMods([this, id, generation, text, offset, gameVersion, sort] { searchWorldsTask(id, generation, text, offset, gameVersion, sort); }, id);
         return {};
     }
     if (method == "installWorld") {
@@ -759,6 +781,18 @@ std::string App::handleMessage(const std::string& message) {
             mutate([&](json& s) { s["settings"][key] = value; });
             return ok();
         }
+        if (key == "palette" && params.contains("value") && params["value"].is_string()) {
+            const std::string value = params["value"].get<std::string>();
+            static const char* paletteChoices[] = {"crimson", "embermire", "velvet-rose", "mistwave", "glacier", "verdant", "urban-ash", "forest-dawn"};
+            bool known = false;
+            for (const char* choice : paletteChoices) known = known || value == choice;
+            if (!known) return fail("bad_setting", "Unknown color theme.");
+            json config = loadConfig();
+            config["palette"] = value;
+            if (!saveConfig(config)) return fail("disk", "Could not save launcher settings.");
+            mutate([&](json& s) { s["settings"]["palette"] = value; });
+            return ok();
+        }
         return fail("bad_setting", "Unknown setting.");
     }
     if (method == "quit" || method == "close") {
@@ -827,6 +861,7 @@ void App::uiReady() {
             s["settings"]["keepOpen"] = loadConfig().value("keepOpen", true);
             s["settings"]["autoUpdate"] = autoUpdate();
             s["settings"]["darkTheme"] = loadConfig().value("darkTheme", false);
+            s["settings"]["palette"] = loadConfig().value("palette", "crimson");
             s["mods"]["installed"] = installed;
         });
         beginBoot();
@@ -1791,7 +1826,7 @@ void App::answerLater(const json& id, bool ok, const json& resultOrError) {
     hooks_.emit(dump(message));
 }
 
-void App::searchModsTask(const json& id, int generation, std::string text, std::string loader, int offset) {
+void App::searchModsTask(const json& id, int generation, std::string text, std::string loader, int offset, std::string gameVersion, std::string sort) {
     // A search that a newer one has replaced (the player kept typing) is not made: the page drops its answer anyway.
     const auto superseded = [&] { return generation != modsSearchGeneration_.load() || stopping_.load(); };
     if (superseded()) return answerLater(id, true, json{{"superseded", true}});
@@ -1801,8 +1836,9 @@ void App::searchModsTask(const json& id, int generation, std::string text, std::
     }
     ModQuery query;
     query.text = text;
-    query.gameVersion = options_.gameVersion;
+    query.gameVersion = gameVersion;
     query.loader = loader;
+    query.sort = sort;
     query.offset = offset;
     query.limit = kModsPageSize;
     {  // (the mods folder is the truth about what is installed: a file deleted by hand stops showing, and a restarted launcher knows)
@@ -1882,7 +1918,7 @@ void App::installModTask(const json& id, std::string projectId, std::string titl
 
 // Shader pack tasks ---------------------------------------------------------------
 
-void App::searchShadersTask(const json& id, int generation, std::string text, int offset) {
+void App::searchShadersTask(const json& id, int generation, std::string text, int offset, std::string sort) {
     // As on the Mods page: a search the player has replaced must still answer, so no spinner is left waiting.
     const auto superseded = [&] { return generation != shadersSearchGeneration_.load() || stopping_.load(); };
     if (superseded()) return answerLater(id, true, json{{"superseded", true}});
@@ -1895,6 +1931,7 @@ void App::searchShadersTask(const json& id, int generation, std::string text, in
     // Shader packs are not filed under a game version in Modrinth's catalogue, so no "versions" facet: the
     // install already falls back to "newest pack of any version" for the same reason.
     query.offset = offset;
+    query.sort = sort;
     query.limit = kModsPageSize;  // same page size as mods
     {  // (the shaderpacks folder is the truth about what is installed)
         const json installed = loadInstalledShaders();
@@ -2001,7 +2038,7 @@ void App::removeShaderTask(const json& id, std::string packId) {
     answerLater(id, true, json{});
 }
 
-void App::searchPacksTask(const json& id, int generation, std::string text, int offset) {
+void App::searchPacksTask(const json& id, int generation, std::string text, int offset, std::string gameVersion, std::string sort) {
     // As on the Mods and Shaders pages: a search the player has replaced must still answer, so no spinner is left waiting.
     const auto superseded = [&] { return generation != packsSearchGeneration_.load() || stopping_.load(); };
     if (superseded()) return answerLater(id, true, json{{"superseded", true}});
@@ -2011,7 +2048,8 @@ void App::searchPacksTask(const json& id, int generation, std::string text, int 
     }
     ModQuery query;
     query.text = text;
-    query.gameVersion = options_.gameVersion;
+    query.gameVersion = gameVersion;
+    query.sort = sort;
     query.offset = offset;
     query.limit = kModsPageSize;
     {  // (the resourcepacks folder is the truth about what is installed)
@@ -2136,7 +2174,7 @@ void App::removeResourcePackTask(const json& id, std::string packId) {
     answerLater(id, true, json{});
 }
 
-void App::searchWorldsTask(const json& id, int generation, std::string text, int offset) {
+void App::searchWorldsTask(const json& id, int generation, std::string text, int offset, std::string gameVersion, std::string sort) {
     const auto superseded = [&] { return generation != worldsSearchGeneration_.load() || stopping_.load(); };
     if (superseded()) return answerLater(id, true, json{{"superseded", true}});
     if (options_.mock || !options_.mockState.empty()) {
@@ -2145,7 +2183,8 @@ void App::searchWorldsTask(const json& id, int generation, std::string text, int
     }
     ModQuery query;
     query.text = text;
-    query.gameVersion = options_.gameVersion;
+    query.gameVersion = gameVersion;
+    query.sort = sort;
     query.offset = offset;
     query.limit = kModsPageSize;
     {  // (the saves folder is the truth about what worlds are there)
@@ -2299,6 +2338,26 @@ void App::installWorldTask(const json& id, std::string projectId, std::string ti
     }
     logLine("installed the world " + (title.empty() ? projectId : title) + " as " + folderName);
     finish(folderName, nullptr);
+}
+
+void App::getProjectTask(const json& id, std::string query) {
+    if (options_.mock || !options_.mockState.empty()) {
+        if (!modsSleep(450)) return answerLater(id, false, errorJson(Error{"cancelled", "The launcher is closing."}));
+        return answerLater(id, true, json{{"projectId", query}, {"slug", query}, {"type", "mod"}, {"title", query}, {"description", "Mock project."}, {"author", ""}, {"icon", ""}, {"downloads", 0}, {"categories", json::array()}});
+    }
+    const auto project = modrinth_.project(query);
+    if (!project) return answerLater(id, false, errorJson(project.error));
+    std::vector<std::string> urls{project->iconUrl}, fallbackUrls{project->rawIconUrl};
+    const std::vector<std::string> icons = modrinth_.icons(urls, fallbackUrls);
+    answerLater(id, true, json{{"projectId", project->id},
+                               {"slug", project->slug},
+                               {"type", project->projectType},
+                               {"title", project->title},
+                               {"description", project->description},
+                               {"author", ""},
+                               {"icon", icons.empty() ? "" : icons[0]},
+                               {"downloads", project->downloads},
+                               {"categories", project->categories}});
 }
 
 // Helper for mock shader search

@@ -6,23 +6,29 @@ import { SettingsPage } from './components/SettingsPage';
 import { Setup } from './components/Setup';
 import { ResourcePacksPage } from './components/ResourcePacksPage';
 import { SavesPage } from './components/SavesPage';
+import { SearchByIdPage } from './components/SearchByIdPage';
 import { ShadersPage } from './components/ShadersPage';
 import { SignIn } from './components/SignIn';
 import { Sidebar } from './components/Sidebar';
 import type { Page } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
+import { WelcomeTour } from './components/WelcomeTour';
 import { useLauncher } from './hooks';
 import { falconLogo } from './logo';
 
 const pageFromHash = (): Page => {
   const hash = window.location.hash.replace('#', '');
-  if (hash === 'settings' || hash === 'logs' || hash === 'mods' || hash === 'shaders' || hash === 'resourcepacks' || hash === 'worlds') return hash;
+  if (hash === 'settings' || hash === 'logs' || hash === 'mods' || hash === 'shaders' || hash === 'resourcepacks' || hash === 'worlds' || hash === 'searchid') return hash;
   return 'home';
 };
 
 export default function App() {
   const state = useLauncher();
   const [page, setPage] = useState<Page>(pageFromHash);
+  // The first-run welcome tour (Zalith opens with one): shown until skipped or finished, then never again.
+  const [tour, setTour] = useState(() => {
+    try { return !window.localStorage.getItem('btelcon-tour-seen'); } catch { return false; }
+  });
   const content = useRef<HTMLDivElement>(null);
   const phase = state?.phase ?? 'boot';
   const darkTheme = state?.settings.darkTheme;
@@ -36,6 +42,14 @@ export default function App() {
     root.style.colorScheme = darkTheme ? 'dark' : 'light';
     try { window.localStorage.setItem('falcon-dark-theme', darkTheme ? '1' : '0'); } catch { /* storage can be disabled */ }
   }, [darkTheme]);
+
+  // The color theme (Settings): one data-palette on <html>, mirrored in storage for the first frame.
+  const palette = state?.settings.palette;
+  useEffect(() => {
+    if (!palette) return;
+    document.documentElement.dataset.palette = palette;
+    try { window.localStorage.setItem('falcon-palette', palette); } catch { /* storage can be disabled */ }
+  }, [palette]);
 
   // Signing out (or in again) starts from the home page.
   useEffect(() => {
@@ -74,8 +88,17 @@ export default function App() {
             {page === 'shaders' && <ShadersPage state={state} />}
             {page === 'resourcepacks' && <ResourcePacksPage state={state} />}
             {page === 'worlds' && <SavesPage state={state} />}
+            {page === 'searchid' && <SearchByIdPage state={state} />}
             {page === 'logs' && <LogsPage state={state} />}
             {page === 'settings' && <SettingsPage state={state} />}
+            {tour && (
+              <WelcomeTour
+                onDone={() => {
+                  try { window.localStorage.setItem('btelcon-tour-seen', '1'); } catch { /* storage can be disabled */ }
+                  setTour(false);
+                }}
+              />
+            )}
           </div>
         </div>
       </div>
