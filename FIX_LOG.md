@@ -35,7 +35,7 @@ All checks below were run against the imported tree in this repository on 2027-0
 8. **Local includes** — every `#include "falcon/..."` resolves under `include/`, except `falcon/version.hpp`, which CMake generates at configure time from `include/falcon/version.hpp.in` (`CMakeLists.txt`, `configure_file`). Expected, not a missing file. ✅
 9. **Standalone C++ compile** — `g++ -std=c++20 -O1 tools/make_blob.cpp` compiles and runs (this is the same first step the Android CI performs before configuring). ✅
 10. **Key-fix markers at tip** — spot-checked in the tree: `ModsTask` queue + `shadersSearchGeneration_` + offset paging in `launcher/src/app.cpp`/`app.hpp` and `ModsPage.tsx`/`ShadersPage.tsx` (`18b1443`); music `loop` + `useState(70)` volume in `website/src/MusicToggle.tsx` (`297b3aa`); `ThemeToggle.tsx` (`f946719`); `website/public/wallpaper-light-4k.jpg` (`94b9e1c`); `project(Btelcon` in `CMakeLists.txt` and `website/public/btelcon.png` (`64a99f4`); hidden system navigation in `LauncherActivity.java` (`89132e2`); `"protocol_version": 778` in `version.json` (`16d7969`). ✅
-11. **Stale branch references** — repo-wide search for `aba32e6d` / `deleted-wrong` after the workflow fix: none left in tracked files. ✅
+11. **Stale branch references** — repo-wide search for `aba32e6d` / `deleted-wrong` after the workflow fix: none left in the imported files (the only remaining mentions are this log's source links). ✅
 12. **Secrets scan** — no `.env`, keystore, private key or credential files in the tree. The only `*.pem` is `certs/cacert.pem`, the public CA bundle the build embeds on purpose; signing keys are git-ignored and supplied to CI as secrets. ✅
 
 ### Not verified here (honest limits)
