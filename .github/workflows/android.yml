@@ -4,7 +4,7 @@ name: Btelcon Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/aba32e6d-btelcon]
   pull_request:
   workflow_dispatch:
 
