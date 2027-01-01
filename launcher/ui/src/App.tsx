@@ -79,7 +79,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className="app first-run">
       <TitleBar />
       {phase === 'setup' ? <Setup state={state} /> : <SignIn state={state} />}
     </div>
