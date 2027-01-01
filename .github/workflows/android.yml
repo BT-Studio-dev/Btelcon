@@ -1,6 +1,6 @@
-# Builds the Android app (Android 8.0/API 26 and later, OpenGL ES 3.2): the game and the launcher as two libraries, and the APK around them (android/).
+# Builds the Btelcon New Android app (Android 8.0/API 26 and later, OpenGL ES 3.2): the game and the launcher as two libraries, and the APK around them (android/).
 # The arm64-v8a and armeabi-v7a APKs are for phones; the x86_64 one is started on an emulator here, to see that the app comes up.
-name: Android
+name: Btelcon Android
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
           # A 32-bit ARM phone cannot install an arm64-v8a-only APK. OpenSSL's android-arm target is the 32-bit counterpart.
           - { abi: armeabi-v7a, openssl: android-arm }
           - { abi: x86_64, openssl: android-x86_64 }
-    name: apk (${{ matrix.abi }})
+    name: Btelcon APK (${{ matrix.abi }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -67,8 +67,17 @@ jobs:
       - name: Build the launcher's page
         working-directory: launcher/ui
         run: |
-          npm install --no-audit --no-fund --loglevel=error
+          npm ci --no-audit --no-fund --loglevel=error
           npm run build --silent -- --outDir "$GITHUB_WORKSPACE/ui-dist" --emptyOutDir --target chrome74  # (a phone's web view can be years old)
+
+      - name: Check the responsive launcher page
+        run: |
+          grep -F 'width=device-width' ui-dist/index.html
+          grep -F 'initial-scale=1.0' ui-dist/index.html
+          if grep -F 'width=1000' ui-dist/index.html; then
+            echo "The packaged launcher still has a fixed desktop viewport" >&2
+            exit 1
+          fi
 
       - name: Configure
         run: |
@@ -87,20 +96,31 @@ jobs:
         if: matrix.abi == 'x86_64'
         run: cmake --build build --target falcon_tls_probe -j 4
 
-      # Signed with the repository's own key, so that a phone installs one build over the last and keeps the player's files. Without the secret (a fork) the
-      # script makes a key for the one build.
+      # A phone keeps private app data across an update only when every APK has the same signature.
+      # Never silently substitute a new throwaway key for the repository's signing secret.
       - name: Package the APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
-            echo "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 is required for an update-safe APK; refusing to create a randomly signed build." >&2
+            exit 1
           fi
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "ANDROID_KEYSTORE_PASSWORD is required when ANDROID_KEYSTORE_BASE64 is set." >&2
+            exit 1
+          fi
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+          chmod 600 "$ANDROID_KEYSTORE"
           version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+          if [ -z "$version" ]; then
+            echo "Could not read the Android version from CMakeLists.txt." >&2
+            exit 1
+          fi
           set +e
-          bash -x android/build_apk.sh build ui-dist/index.html "Falcon-$version-$ANDROID_ABI.apk" "$version" "$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-package.log"
+          bash android/build_apk.sh build ui-dist/index.html "Btelcon-$version-$ANDROID_ABI.apk" "$version" "$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-package.log"
           status=${PIPESTATUS[0]}
           exit "$status"
 
@@ -108,7 +128,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: falcon-android-${{ matrix.abi }}-package-log
+          name: btelcon-android-${{ matrix.abi }}-package-log
           path: ${{ runner.temp }}/android-package.log
           if-no-files-found: warn
 
@@ -131,17 +151,22 @@ jobs:
           (
             set -e
             set -x
-            apk=$(find . -maxdepth 1 -type f -name 'Falcon-*.apk' -print -quit)
+            apk=$(find . -maxdepth 1 -type f -name 'Btelcon-*.apk' -print -quit)
             [ -n "$apk" ]
             tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
             "$tools/aapt2" dump badging "$apk" > apk-badging.txt
             wc -c apk-badging.txt
             cat apk-badging.txt
-            grep -F "application-label:'Btelcon'" apk-badging.txt
+            # Keep the existing application ID: changing it would make a new app and separate its data.
+            grep -F "package: name='xyz.literaluu.falcon'" apk-badging.txt
+            grep -F "application-label:'Btelcon New'" apk-badging.txt
             # Build-tools 37 calls the minimum-SDK field minSdkVersion; older releases call it sdkVersion.
             grep -Ei "(minSdkVersion|sdkVersion):'26'" apk-badging.txt
             grep -Ei "targetSdkVersion:'34'" apk-badging.txt
             unzip -l "$apk" > apk-contents.txt
+            # The packaging script disables PNG crunching, so this also checks the actual artifact.
+            unzip -p "$apk" res/drawable-nodpi/icon.png > "$RUNNER_TEMP/apk-icon.png"
+            cmp launcher/assets/btelcon_icon.png "$RUNNER_TEMP/apk-icon.png"
             grep -F "lib/$ANDROID_ABI/libfalcon_game.so" apk-contents.txt
             grep -F "lib/$ANDROID_ABI/libfalcon_launcher.so" apk-contents.txt
           ) 2>&1 | tee "$RUNNER_TEMP/android-verify.log"
@@ -163,14 +188,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: falcon-android-${{ matrix.abi }}
-          path: Falcon-*.apk
+          name: btelcon-android-${{ matrix.abi }}
+          path: Btelcon-*.apk
           if-no-files-found: error
 
       # The libraries as built, not stripped: what turns a crash report's "+0x..." offsets back into functions and lines.
       - uses: actions/upload-artifact@v4
         with:
-          name: falcon-android-${{ matrix.abi }}-symbols
+          name: btelcon-android-${{ matrix.abi }}-symbols
           path: build/**/libfalcon_*.so
 
       # The app on an Android 10 emulator: it installs, the launcher comes up and its page is drawn. (The game needs an account that owns Minecraft, so it
@@ -197,7 +222,7 @@ jobs:
           "$adb" push certs/cacert.pem /data/local/tmp/cacert.pem
           "$adb" shell "chmod 755 /data/local/tmp/probe && SSL_CERT_FILE=/data/local/tmp/cacert.pem /data/local/tmp/probe" | tee emulator/https.txt
           grep -qx "all reached" emulator/https.txt
-          "$adb" install Falcon-*.apk
+          "$adb" install Btelcon-*.apk
           "$adb" shell settings put secure immersive_mode_confirmations confirmed
           "$adb" shell am start -W -n xyz.literaluu.falcon/.LauncherActivity
           sleep 25
@@ -209,5 +234,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.abi == 'x86_64' && !cancelled()
         with:
-          name: android-emulator
+          name: btelcon-android-emulator
           path: emulator/
