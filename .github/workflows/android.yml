@@ -143,6 +143,9 @@ jobs:
               unset ANDROID_ALLOW_THROWAWAY_KEY
             fi
             version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+            # Stamp the commit into the version name (and the APK file name) so every build is
+            # recognisable on the phone: Android Settings shows e.g. 1.5.2+68b91e1 for this commit.
+            version="${version}+$(git rev-parse --short=7 HEAD)"
             if [ -z "$version" ]; then
               echo "Could not read the Android version from CMakeLists.txt." >&2
               exit 1
