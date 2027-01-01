@@ -1,0 +1,917 @@
+// The wits of the species that do not fit the shared ones (walk, strike, shoot): each is a short form of the game's goals for it.
+#include "mob_brain.hpp"
+
+#include "falcon/world/block_registry.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace falcon {
+namespace {
+
+constexpr float kDegrees = 57.29577951308232f;
+
+float yawTowards(double dx, double dz) { return static_cast<float>(std::atan2(-dx, dz)) * kDegrees; }
+
+// AbstractCubeMob's move control: it sits, then hops towards the player (or anywhere), more often when it hunts; a touch is its attack.
+void cube(MobActs& a) {
+    Mob& m = a.m;
+    const bool magma = std::string_view(m.species->id) == "magma_cube";
+    const double range = static_cast<double>(m.species->follow);
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < range * range && a.canSeePlayer();
+    m.target = hunting ? 1 : 0;
+    if (m.attackCooldown > 0) --m.attackCooldown;
+    if (hunting) {
+        a.turnBody(yawTowards(a.dx, a.dz), 10.0f);
+        a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+    } else {
+        a.lookAhead();
+    }
+    if (m.onGround) {
+        if (--m.repathTimer <= 0) {
+            m.repathTimer = (a.randomInt(20) + 10) * (magma ? 4 : 1) / (hunting ? 3 : 1);
+            if (!hunting && a.randomInt(3) == 0) m.yaw = a.random() * 360.0f - 180.0f;
+            const double yaw = static_cast<double>(m.yaw / kDegrees);
+            const double push = 0.2 + 0.05 * static_cast<double>(m.size);
+            m.vx = -std::sin(yaw) * push;
+            m.vz = std::cos(yaw) * push;
+            m.vy = 0.42 + (magma ? 0.1 * static_cast<double>(m.size) : 0.0);
+            a.sound(m.size > 1 ? (magma ? "entity.magma_cube.jump" : "entity.slime.jump") : (magma ? "entity.magma_cube.squish_small" : "entity.slime.jump_small"),
+                    0.4f * static_cast<float>(m.size), (a.random() - a.random()) * 0.2f + 1.0f);
+        }
+    } else {
+        m.moveSpeed = 1.0f;
+    }
+    // Slime.isDealsDamage: the smallest slime is harmless, the smallest magma cube is not.
+    const double reach = static_cast<double>(m.width) * 0.6 + 0.3;
+    if (hunting && (magma || m.size > 1) && m.attackCooldown <= 0 && a.dx * a.dx + a.dz * a.dz < reach * reach && std::abs(a.dy) < static_cast<double>(m.height)) {
+        m.attackCooldown = 20;
+        a.hurtPlayer(static_cast<float>(magma ? m.size + 2 : m.size), 0.4f);
+        a.sound("entity.slime.attack", 1.0f, 1.0f);
+    }
+}
+
+// How fast a swimmer goes, in blocks a tick.
+double swimSpeed(std::string_view id) {
+    if (id == "dolphin") return 0.3;
+    if (id == "tadpole") return 0.06;
+    return 0.1;
+}
+
+// Water at a cell and in the one above it, so that a swimmer does not head for the air.
+bool wet(const Level& level, int x, int y, int z) {
+    return level.isLoaded(x, z) && blockRegistry().state(level.block(x, y, z)).has(kStateWater);
+}
+
+// Steers towards a point in the water (the velocity is pulled a tenth of the way there each tick).
+void swimTo(MobActs& a, double tx, double ty, double tz, double speed) {
+    Mob& m = a.m;
+    const double x = tx - m.x, y = ty - m.y, z = tz - m.z;
+    const double length = std::sqrt(x * x + y * y + z * z);
+    if (length < 0.3) return;
+    m.vx += (x / length * speed - m.vx) * 0.1;
+    m.vy += (y / length * speed - m.vy) * 0.1;
+    m.vz += (z / length * speed - m.vz) * 0.1;
+    a.turnBody(yawTowards(x, z), 10.0f);
+}
+
+// RandomSwimmingGoal: a new place in the water round it now and then, or straight away from the player when it was hit (PanicGoal).
+void swimAround(MobActs& a, double speed) {
+    Mob& m = a.m;
+    a.lookAhead();
+    if (m.panic > 0) {
+        --m.panic;
+        speed *= 2.0;
+        m.flyTargetX = m.x - a.dx;
+        m.flyTargetY = m.y - a.dy * 0.3;
+        m.flyTargetZ = m.z - a.dz;
+    } else if (--m.flyTimer <= 0) {
+        m.flyTimer = 40 + a.randomInt(80);
+        for (int tries = 0; tries < 8; ++tries) {
+            const double x = m.x + a.randomInt(17) - 8, y = m.y + a.randomInt(7) - 3, z = m.z + a.randomInt(17) - 8;
+            const int bx = static_cast<int>(std::floor(x)), by = static_cast<int>(std::floor(y)), bz = static_cast<int>(std::floor(z));
+            if (!wet(a.level, bx, by, bz) || !wet(a.level, bx, by + 1, bz)) continue;
+            m.flyTargetX = x;
+            m.flyTargetY = y;
+            m.flyTargetZ = z;
+            break;
+        }
+    }
+    if (m.flyTargetX != 0.0 || m.flyTargetZ != 0.0) swimTo(a, m.flyTargetX, m.flyTargetY, m.flyTargetZ, speed);
+}
+
+// Out of the water: a fish throws itself about (AbstractFish.aiStep), the rest lie where they are.
+void beached(MobActs& a) {
+    Mob& m = a.m;
+    a.lookAhead();
+    const std::string_view id = m.species->id;
+    if (m.onGround && (id == "cod" || id == "salmon" || id == "pufferfish" || id == "tropical_fish" || id == "tadpole")) {
+        m.vx = static_cast<double>(a.random() - 0.5f) * 0.1;
+        m.vy = 0.4;
+        m.vz = static_cast<double>(a.random() - 0.5f) * 0.1;
+        a.sound(id == "tadpole" ? "entity.tadpole.flop" : "entity.cod.flop", 1.0f, 1.0f);
+    }
+}
+
+bool playerInWater(const MobActs& a) {
+    return wet(a.level, static_cast<int>(std::floor(a.in.player[0])), static_cast<int>(std::floor(a.in.player[1] + 0.4)), static_cast<int>(std::floor(a.in.player[2])));
+}
+
+// Dolphin: rams back at whoever hit it, keeps a swimmer company and gives them Dolphin's Grace (DolphinSwimWithPlayerGoal), and leaps (DolphinJumpGoal).
+void dolphin(MobActs& a) {
+    Mob& m = a.m;
+    if (m.attackCooldown > 0) --m.attackCooldown;
+    if (m.angry > 0) --m.angry;
+    const bool targetable = a.in.playerTargetable && a.distSq < 100.0;
+    if (m.angry > 0 && targetable && a.in.difficulty > 0) {
+        a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+        swimTo(a, a.in.player[0], a.in.player[1] + 0.5, a.in.player[2], 0.3);
+        if (a.distSq < 3.0 && m.attackCooldown <= 0) {
+            m.attackCooldown = 20;
+            a.hurtPlayer(m.species->attack, 0.4f);
+            a.sound("entity.dolphin.attack", 1.0f, 1.0f);
+        }
+        return;
+    }
+    if (targetable && playerInWater(a)) {
+        a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+        if (a.distSq > 6.0) swimTo(a, a.in.player[0], a.in.player[1], a.in.player[2], 0.25);
+        if (m.age % 40 == 0) a.effectPlayer("dolphins_grace", 100, 0);
+        return;
+    }
+    swimAround(a, 0.3);
+    const int x = static_cast<int>(std::floor(m.x)), y = static_cast<int>(std::floor(m.y)), z = static_cast<int>(std::floor(m.z));
+    if (a.randomInt(300) == 0 && !wet(a.level, x, y + 2, z) && !mobBlocks(a.level.block(x, y + 2, z))) {
+        m.vy = 0.65;
+        a.sound("entity.dolphin.jump", 1.0f, 1.0f);
+    }
+}
+
+// The nearest live creature the test takes, within `range`.
+template <typename Test> Mob* nearestMob(MobActs& a, double range, Test test) {
+    Mob* found = nullptr;
+    double best = range * range;
+    for (Mob& other : a.mobs.mobs()) {
+        if (&other == &a.m || other.dead() || !test(other)) continue;
+        const double x = other.x - a.m.x, y = other.y - a.m.y, z = other.z - a.m.z;
+        if (x * x + y * y + z * z < best) {
+            best = x * x + y * y + z * z;
+            found = &other;
+        }
+    }
+    return found;
+}
+
+// Axolotl: hunts fish, squid, tadpoles, drowned and guardians (AxolotlAi), and plays dead when it is hurt in the water (Axolotl.hurtServer).
+void axolotl(MobActs& a) {
+    Mob& m = a.m;
+    if (m.attackCooldown > 0) --m.attackCooldown;
+    if (m.stateTicks > 0) {  // playing dead: it lies still and mends (Regeneration I)
+        --m.stateTicks;
+        if (m.stateTicks % 50 == 0) m.health = std::min(m.healthValue(), m.health + 1.0f);
+        a.lookAhead();
+        return;
+    }
+    if (m.hurtTime == 9 && m.inWater && a.randomInt(3) == 0) {
+        m.stateTicks = 200;
+        return;
+    }
+    Mob* prey = nearestMob(a, 8.0, [](const Mob& o) {
+        const std::string_view id = o.species->id;
+        return id == "cod" || id == "salmon" || id == "pufferfish" || id == "tropical_fish" || id == "squid" || id == "glow_squid" || id == "tadpole" || id == "drowned" ||
+               id == "guardian" || id == "elder_guardian";
+    });
+    if (prey != nullptr) {
+        if (m.inWater) swimTo(a, prey->x, prey->y, prey->z, 0.15);
+        else a.walkToEntity(prey->x, prey->y, prey->z, 0.6f);
+        const double x = prey->x - m.x, y = prey->y - m.y, z = prey->z - m.z;
+        if (x * x + y * y + z * z < 1.5 && m.attackCooldown <= 0) {
+            m.attackCooldown = 20;
+            a.sound("entity.axolotl.attack", 1.0f, 1.0f);
+            a.mobs.hurt(prey->id, m.species->attack, m.x, m.z, 0.4f, false);
+        }
+        return;
+    }
+    if (m.inWater) swimAround(a, 0.1);
+    else a.wander();
+}
+
+// Frog: hops about, and its tongue takes the small slimes and magma cubes (ShootTongue); a magma cube leaves it a froglight of the frog's own colour.
+void frog(MobActs& a) {
+    Mob& m = a.m;
+    if (m.stateTicks > 0) --m.stateTicks;
+    Mob* prey = nearestMob(a, 6.0, [](const Mob& o) { return o.size == 1 && (o.species->traits & kMobCube) != 0; });
+    if (prey != nullptr) {
+        const double x = prey->x - m.x, z = prey->z - m.z;
+        a.turnBody(yawTowards(x, z), 30.0f);
+        if (x * x + z * z > 4.0) {
+            if (m.inWater) swimTo(a, prey->x, prey->y, prey->z, 0.12);
+            else a.walkToEntity(prey->x, prey->y, prey->z, 1.0f);
+        } else if (m.stateTicks == 0) {
+            m.stateTicks = 30;
+            a.sound("entity.frog.tongue", 1.0f, 1.0f);
+            const bool magma = std::string_view(prey->species->id) == "magma_cube";
+            const int colour = m.variant;
+            prey->killedByFrog = true;
+            a.mobs.hurt(prey->id, 100.0f, m.x, m.z, 0.0f, false, true);
+            a.sound("entity.frog.eat", 1.0f, 1.0f);
+            if (magma) a.drop(colour == 1 ? "pearlescent_froglight" : colour == 2 ? "verdant_froglight" : "ochre_froglight", 1);
+        }
+        return;
+    }
+    if (m.inWater) {
+        swimAround(a, 0.1);
+        return;
+    }
+    a.wander();
+    if (m.onGround && a.randomInt(200) == 0) {  // LongJumpToRandomPos
+        const double yaw = static_cast<double>(m.yaw / kDegrees);
+        m.vx = -std::sin(yaw) * 0.4;
+        m.vz = std::cos(yaw) * 0.4;
+        m.vy = 0.5;
+        a.sound("entity.frog.long_jump", 1.0f, 1.0f);
+    }
+}
+
+// Guardian and ElderGuardian: a beam that charges while the player is held in sight (GuardianAttackGoal), and the elder's curse of Mining Fatigue on
+// everyone near (ElderGuardian.customServerAiStep).
+void guardian(MobActs& a) {
+    Mob& m = a.m;
+    const bool elder = std::string_view(m.species->id) == "elder_guardian";
+    if (elder && m.age % 1200 == 0 && a.in.playerTargetable && a.distSq < 50.0 * 50.0) {
+        a.effectPlayer("mining_fatigue", 6000, 2);
+        a.sound("entity.elder_guardian.curse", 1.0f, 1.0f);
+    }
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < 16.0 * 16.0 && a.distSq > 9.0 && a.canSeePlayer();
+    m.target = hunting ? 1 : 0;
+    if (!hunting) {
+        m.stateTicks = 0;
+        if (m.inWater) swimAround(a, 0.1);
+        else beached(a);
+        return;
+    }
+    a.turnBody(yawTowards(a.dx, a.dz), 30.0f);
+    a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+    ++m.stateTicks;
+    if (m.stateTicks == 1) a.sound("entity.guardian.attack", 1.0f, 1.0f);
+    // (the beam, drawn as a run of bubbles from its eye to the player)
+    if (m.stateTicks > 10 && m.stateTicks % 2 == 0) {
+        for (double t = 0.1; t < 1.0; t += 0.1) {
+            a.particle("bubble", m.x + a.dx * t, m.eyeY() + (a.in.playerEyeY - 0.3 - m.eyeY()) * t, m.z + a.dz * t);
+        }
+    }
+    if (m.stateTicks >= (elder ? 60 : 80)) {
+        m.stateTicks = -20;
+        a.hurtPlayer(m.species->attack + (a.in.difficulty >= 3 ? 2.0f : 0.0f), 0.0f);
+    }
+}
+
+// Shulker: shut in its shell (where little can hurt it), it opens now and then, and while it is open it sends bullets after the player (ShulkerPeekGoal,
+// ShulkerAttackGoal); hurt, it may move to another place (Shulker.hurtServer's teleport).
+void shulker(MobActs& a) {
+    Mob& m = a.m;
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < 16.0 * 16.0 && a.canSeePlayer();
+    m.target = hunting ? 1 : 0;
+    if (m.stateTicks > 0) --m.stateTicks;
+    if (m.stateTicks == 0 && a.randomInt(hunting ? 20 : 340) == 0) {
+        m.stateTicks = hunting ? 80 + a.randomInt(40) : 20 + a.randomInt(40);
+        a.sound("entity.shulker.open", 1.0f, 1.0f);
+    }
+    const float want = m.stateTicks > 0 ? (hunting ? 1.0f : 0.3f) : 0.0f;
+    if (m.action > 0.0f && want == 0.0f && m.action <= 0.05f) a.sound("entity.shulker.close", 1.0f, 1.0f);
+    m.action += std::clamp(want - m.action, -0.05f, 0.05f);
+    if (m.action < 0.001f) m.action = 0.0f;
+    if (m.hurtTime == 9 && m.health < m.healthValue() * 0.5f && a.randomInt(4) == 0) a.teleportRandom();
+    if (hunting && m.stateTicks > 0 && --m.shootCooldown <= 0) {
+        m.shootCooldown = 20 + a.randomInt(10) * 10;
+        a.mobs.shoot(Projectile::Kind::ShulkerBullet, m.x, m.y + 0.8, m.z, 0.0, 0.15, 0.0, 4.0f, m.id);
+        a.sound("entity.shulker.shoot", 2.0f, (a.random() - a.random()) * 0.2f + 1.0f);
+    }
+}
+
+// Vex: drifts round, then charges the player through whatever is in the way (VexChargeAttackGoal); a summoned one does not last (its limited life).
+void vex(MobActs& a) {
+    Mob& m = a.m;
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < 32.0 * 32.0;
+    m.target = hunting ? 1 : 0;
+    if (m.attackCooldown > 0) --m.attackCooldown;
+    if (!m.persistent && m.age > 600 && m.age % 20 == 0) a.mobs.hurt(m.id, 1.0f, m.x, m.z, 0.0f, false, true);
+    if (hunting && m.variant == 0 && m.attackCooldown <= 0 && a.randomInt(20) == 0) {
+        m.variant = 1;  // (charging: its picture turns red)
+        a.sound("entity.vex.charge", 1.0f, 1.0f);
+    }
+    double tx = m.flyTargetX, ty = m.flyTargetY, tz = m.flyTargetZ;
+    if (m.variant == 1 && hunting) {
+        tx = a.in.player[0];
+        ty = a.in.player[1] + 0.5;
+        tz = a.in.player[2];
+        const double x = tx - m.x, y = ty - m.y, z = tz - m.z;
+        if (x * x + y * y + z * z < 1.0) {
+            a.hurtPlayer(m.species->attack + (m.equipment[kMobHand].isEmpty() ? 0.0f : m.equipment[kMobHand].type().attackDamageBonus), 0.4f);  // (with its iron sword)
+            m.variant = 0;
+            m.attackCooldown = 40;
+        }
+    } else {
+        m.variant = 0;
+        if (--m.flyTimer <= 0) {
+            m.flyTimer = 40 + a.randomInt(40);
+            const bool near = hunting;
+            m.flyTargetX = (near ? a.in.player[0] : m.x) + a.randomInt(15) - 7;
+            m.flyTargetY = (near ? a.in.player[1] + 2.0 : m.y) + a.randomInt(5) - 2;
+            m.flyTargetZ = (near ? a.in.player[2] : m.z) + a.randomInt(15) - 7;
+            tx = m.flyTargetX;
+            ty = m.flyTargetY;
+            tz = m.flyTargetZ;
+        }
+    }
+    const double x = tx - m.x, y = ty - m.y, z = tz - m.z;
+    const double length = std::max(1.0e-6, std::sqrt(x * x + y * y + z * z));
+    const double accel = m.variant == 1 ? 0.04 : 0.015;
+    m.vx += x / length * accel;
+    m.vy += y / length * accel;
+    m.vz += z / length * accel;
+    a.turnBody(yawTowards(x, z), 30.0f);
+}
+
+// WitherBoss: forms for eleven seconds and goes off, then hangs over the player and throws skulls from its three heads; hurt below half, it comes down.
+void wither(MobActs& a) {
+    Mob& m = a.m;
+    if (m.stateTicks > 0) {
+        m.variant = 1;
+        m.vx = m.vy = m.vz = 0.0;
+        if (m.age % 10 == 0) m.health = std::min(m.healthValue(), m.health + 10.0f);
+        if (m.stateTicks == 1) {  // (still untouchable while its own blast goes)
+            a.explode(7.0f);
+            a.sound("entity.wither.spawn", 4.0f, 1.0f);
+        }
+        if (--m.stateTicks == 0) m.variant = 0;
+        return;
+    }
+    m.variant = 0;
+    if (m.age % 20 == 0) m.health = std::min(m.healthValue(), m.health + 1.0f);
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < 40.0 * 40.0;
+    m.target = hunting ? 1 : 0;
+    const bool low = m.health <= m.healthValue() * 0.5f;
+    if (!hunting) {
+        m.vy += 0.002;
+        return;
+    }
+    a.turnBody(yawTowards(a.dx, a.dz), 20.0f);
+    a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+    const double horizontal = std::sqrt(a.dx * a.dx + a.dz * a.dz);
+    if (horizontal > 9.0) {
+        m.vx += a.dx / horizontal * 0.03;
+        m.vz += a.dz / horizontal * 0.03;
+    }
+    const double want = a.in.player[1] + (low ? 0.5 : 5.0);
+    m.vy += std::clamp(want - m.y, -1.0, 1.0) * 0.02;
+    if (--m.shootCooldown <= 0) {
+        m.shootCooldown = 20 + a.randomInt(20);
+        const double side = static_cast<double>(a.randomInt(3) - 1) * 1.3, yaw = static_cast<double>(m.yaw / kDegrees);
+        const double x = m.x + std::cos(yaw) * side, y = m.y + 3.0, z = m.z + std::sin(yaw) * side;
+        const double tx = a.in.player[0] - x, ty = a.in.playerEyeY - y, tz = a.in.player[2] - z;
+        const double length = std::max(1.0e-6, std::sqrt(tx * tx + ty * ty + tz * tz));
+        a.mobs.shoot(Projectile::Kind::WitherSkull, x, y, z, tx / length * 0.8, ty / length * 0.8, tz / length * 0.8, 8.0f, m.id);
+        a.sound("entity.wither.shoot", 3.0f, 1.0f);
+    }
+}
+
+// Ravager and Zoglin: they charge and toss what they hit. A zoglin goes for any creature but its own kind and creepers (ZoglinAi); a ravager tramples
+// leaves and crops in its way where mobs may (Ravager.aiStep).
+void brute(MobActs& a) {
+    Mob& m = a.m;
+    const bool ravager = std::string_view(m.species->id) == "ravager";
+    if (m.attackCooldown > 0) --m.attackCooldown;
+    const double range = static_cast<double>(m.species->follow);
+    bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < range * range && (m.target != 0 || a.canSeePlayer());
+    Mob* other = nullptr;
+    if (!ravager) {
+        other = nearestMob(a, 10.0, [](const Mob& o) {
+            const std::string_view id = o.species->id;
+            return id != "zoglin" && id != "creeper" && id != "end_crystal" && (o.species->traits & kMobSwims) == 0;
+        });
+        if (other != nullptr && hunting) {
+            const double x = other->x - m.x, z = other->z - m.z;
+            if (x * x + z * z >= a.distSq) other = nullptr;
+        }
+    }
+    m.target = hunting && other == nullptr ? 1 : 0;
+    const double reach = static_cast<double>(m.width) * 0.5 + 1.0;
+    if (other != nullptr) {
+        a.walkToEntity(other->x, other->y, other->z, 1.0f);
+        const double x = other->x - m.x, z = other->z - m.z;
+        if (x * x + z * z < reach * reach && std::abs(other->y - m.y) < 2.0 && m.attackCooldown <= 0) {
+            m.attackCooldown = 40;
+            const int id = other->id;
+            a.mobs.hurt(id, m.species->attack, m.x, m.z, 1.0f, false);
+            a.sound("entity.zoglin.attack", 1.0f, 1.0f);
+        }
+    } else if (hunting) {
+        a.walkToEntity(a.in.player[0], a.in.player[1], a.in.player[2], 1.0f);
+        a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+        if (a.distSq < reach * reach && m.attackCooldown <= 0) {
+            m.attackCooldown = ravager ? 20 : 40;
+            a.hurtPlayer(m.species->attack, ravager ? 1.5f : 1.0f);
+            a.sound(ravager ? "entity.ravager.attack" : "entity.zoglin.attack", 1.0f, 1.0f);
+        }
+    } else {
+        a.wander();
+    }
+    if (ravager && a.in.mobGriefing && m.horizontalCollision) {
+        const BlockRegistry& registry = blockRegistry();
+        const int half = 1;
+        const int bx = static_cast<int>(std::floor(m.x)), by = static_cast<int>(std::floor(m.y)), bz = static_cast<int>(std::floor(m.z));
+        for (int x = bx - half; x <= bx + half; ++x) {
+            for (int z = bz - half; z <= bz + half; ++z) {
+                for (int y = by; y <= by + 2; ++y) {
+                    const std::string_view name = registry.type(a.level.block(x, y, z)).name;
+                    if (name.ends_with("_leaves") || name == "wheat" || name == "carrots" || name == "potatoes" || name == "beetroots") a.setBlock(x, y, z, Block::Air);
+                }
+            }
+        }
+    }
+}
+
+// Camel: now and then it lies down for a while (CamelAi's RandomSitting) and gets up when it is hit. False while it stands, for the shared stroll.
+bool camel(MobActs& a) {
+    Mob& m = a.m;
+    if (m.hurtTime > 0 || m.inWater) m.stateTicks = -200;
+    if (m.stateTicks > 0) {  // sitting
+        --m.stateTicks;
+        a.stop();
+        a.lookAhead();
+        if (m.stateTicks == 0) {
+            m.stateTicks = -200;
+            a.sound("entity.camel.stand", 1.0f, 1.0f);
+        }
+    } else if (m.stateTicks < 0) {
+        ++m.stateTicks;
+    } else if (m.onGround && m.panic == 0 && a.randomInt(600) == 0) {
+        m.stateTicks = 600 + a.randomInt(600);
+        a.sound("entity.camel.sit", 1.0f, 1.0f);
+    }
+    m.action = std::clamp(m.action + (m.stateTicks > 0 ? 0.05f : -0.05f), 0.0f, 1.0f);
+    return m.stateTicks > 0;
+}
+
+// Armadillo: rolls into a ball from a blow or from the undead and spiders near (ArmadilloAi), and sheds a scute now and then. False while it is
+// about its ordinary business.
+bool armadillo(MobActs& a) {
+    Mob& m = a.m;
+    if (!m.baby() && a.randomInt(9000) == 0) {  // (Armadillo.scuteTime: every five to ten minutes)
+        a.drop("armadillo_scute", 1);
+        a.sound("entity.armadillo.scute_drop", 1.0f, 1.0f);
+    }
+    const bool scared = m.hurtTime > 0 || nearestMob(a, 7.0, [](const Mob& o) {
+                            const std::string_view id = o.species->id;
+                            return id == "zombie" || id == "skeleton" || id == "spider" || id == "cave_spider" || id == "husk" || id == "stray" || id == "wither_skeleton";
+                        }) != nullptr;
+    if (scared) {
+        if (m.stateTicks == 0) a.sound("entity.armadillo.roll", 1.0f, 1.0f);
+        m.stateTicks = 80;
+    } else if (m.stateTicks > 0 && --m.stateTicks == 0) {
+        a.sound("entity.armadillo.unroll_finish", 1.0f, 1.0f);
+    }
+    m.action = m.stateTicks > 0 ? 1.0f : 0.0f;
+    if (m.stateTicks == 0) return false;
+    m.panic = 0;
+    a.stop();
+    a.lookAhead();
+    return true;
+}
+
+// Sniffer: every few minutes it stops, noses into the ground and turns up an ancient seed (SnifferAi's sniffing and digging).
+bool sniffer(MobActs& a) {
+    Mob& m = a.m;
+    if (m.hurtTime > 0 || m.panic > 0 || m.baby()) {
+        m.stateTicks = 0;
+        m.action = 0.0f;
+        return false;
+    }
+    if (m.stateTicks > 0) {
+        a.stop();
+        a.lookAhead();
+        m.action = std::min(1.0f, m.action + 0.05f);
+        if (m.stateTicks % 20 == 0) a.sound("entity.sniffer.digging", 1.0f, 1.0f);
+        if (--m.stateTicks == 0) {
+            a.drop(a.randomInt(2) == 0 ? "torchflower_seeds" : "pitcher_pod", 1);
+            a.sound("entity.sniffer.drop_seed", 1.0f, 1.0f);
+        }
+        return true;
+    }
+    m.action = std::max(0.0f, m.action - 0.05f);
+    if (m.onGround && a.randomInt(2400) == 0) {
+        const std::string_view ground =
+            blockRegistry().type(a.level.block(static_cast<int>(std::floor(m.x)), static_cast<int>(std::floor(m.y - 0.5)), static_cast<int>(std::floor(m.z)))).name;
+        if (ground == "grass_block" || ground == "dirt" || ground == "podzol" || ground == "coarse_dirt" || ground == "moss_block" || ground == "mud") {
+            m.stateTicks = 120;
+            a.sound("entity.sniffer.sniffing", 1.0f, 1.0f);
+        }
+    }
+    return false;
+}
+
+// Allay: flies to the items it is gathering (mob.cpp's pickUpItems finds them), brings them to the player, and otherwise hovers near (AllayAi).
+void allay(MobActs& a) {
+    Mob& m = a.m;
+    if (m.shootCooldown > 0) --m.shootCooldown;
+    if (m.age % 10 == 0) m.health = std::min(m.healthValue(), m.health + 1.0f);
+    const bool holds = !m.equipment[kMobHand].isEmpty();
+    double tx = m.x, ty = m.y, tz = m.z;
+    if (holds && m.flyTimer > 0) {
+        --m.flyTimer;
+        tx = m.flyTargetX;
+        ty = m.flyTargetY;
+        tz = m.flyTargetZ;
+    } else if (holds && a.distSq < 64.0 * 64.0) {
+        tx = a.in.player[0];
+        ty = a.in.player[1] + 1.2;
+        tz = a.in.player[2];
+        if (a.distSq < 9.0 && m.stateTicks > 0) {
+            a.drop(m.equipment[kMobHand].type().name.c_str(), m.stateTicks);
+            a.sound("entity.allay.item_thrown", 1.0f, 1.0f);
+            m.stateTicks = 0;
+            m.shootCooldown = 100;
+        }
+    } else {
+        tx = m.x + std::sin(static_cast<double>(m.age) * 0.03) * 2.0;
+        tz = m.z + std::cos(static_cast<double>(m.age) * 0.03) * 2.0;
+        ty = m.y + std::sin(static_cast<double>(m.age) * 0.1) * 0.5;
+    }
+    const double x = tx - m.x, y = ty - m.y, z = tz - m.z;
+    const double length = std::sqrt(x * x + y * y + z * z);
+    if (length > 1.5 || (holds && m.flyTimer > 0 && length > 0.2)) {
+        m.vx += x / length * 0.02;
+        m.vy += y / length * 0.02;
+        m.vz += z / length * 0.02;
+        a.turnBody(yawTowards(x, z), 20.0f);
+    }
+    a.lookAhead();
+}
+
+// Breeze: never stays put - long leaps round the player (LongJump), and a wind charge between them (Shoot).
+void breeze(MobActs& a) {
+    Mob& m = a.m;
+    const double range = static_cast<double>(m.species->follow);
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < range * range && (m.target != 0 || a.canSeePlayer());
+    m.target = hunting ? 1 : 0;
+    if (!hunting) {
+        a.wander();
+        return;
+    }
+    a.turnBody(yawTowards(a.dx, a.dz), 30.0f);
+    a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+    if (m.onGround && --m.repathTimer <= 0) {
+        m.repathTimer = 30 + a.randomInt(30);
+        const double angle = static_cast<double>(a.random()) * 6.283185307, ring = 6.0 + static_cast<double>(a.random()) * 6.0;
+        const double x = a.in.player[0] + std::cos(angle) * ring - m.x, z = a.in.player[2] + std::sin(angle) * ring - m.z;
+        m.vx = std::clamp(x / 20.0, -0.6, 0.6);
+        m.vz = std::clamp(z / 20.0, -0.6, 0.6);
+        m.vy = 0.8;
+        a.sound("entity.breeze.jump", 1.0f, 1.0f);
+    }
+    if (--m.shootCooldown <= 0 && a.canSeePlayer()) {
+        m.shootCooldown = 40 + a.randomInt(20);
+        const double y = m.y + static_cast<double>(m.height) * 0.6;
+        const double tx = a.dx, ty = a.in.player[1] + 0.6 - y, tz = a.dz;
+        const double length = std::max(1.0e-6, std::sqrt(tx * tx + ty * ty + tz * tz));
+        a.mobs.shoot(Projectile::Kind::WindCharge, m.x, y, m.z, tx / length * 0.7, ty / length * 0.7, tz / length * 0.7, 1.0f, m.id);
+        a.sound("entity.breeze.shoot", 1.5f, 1.0f);
+    }
+}
+
+// Phantom: it circles high over the player (PhantomCircleAroundAnchorGoal) and now and then swoops down to bite (PhantomSweepAttackGoal); a blow
+// sends it back up. stateTicks counts down to the next swoop, variant is set while it is on its way down.
+void phantom(MobActs& a) {
+    Mob& m = a.m;
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < 64.0 * 64.0;
+    m.target = hunting ? 1 : 0;
+    if (!hunting) m.variant = 0;
+    else if (m.variant == 0 && --m.stateTicks <= 0) {
+        m.variant = 1;
+        a.sound("entity.phantom.swoop", 10.0f, 1.0f);
+    }
+    double tx = 0.0, ty = 0.0, tz = 0.0;
+    if (m.variant == 1) {
+        tx = a.in.player[0];
+        ty = a.in.player[1] + 0.5;
+        tz = a.in.player[2];
+        const double x = tx - m.x, y = ty - m.y, z = tz - m.z;
+        const bool met = x * x + y * y + z * z < 2.0;
+        if (met) {
+            a.hurtPlayer(6.0f, 0.4f);  // (Phantom.updatePhantomSizeInfo: 6 and a point a size)
+            a.sound("entity.phantom.bite", 0.3f, 1.0f);
+        }
+        if (met || m.hurtTime > 0 || m.horizontalCollision) {
+            m.variant = 0;
+            m.stateTicks = 160 + a.randomInt(160);
+        }
+    } else {
+        m.flyAngle += 0.05f;
+        const double cx = hunting ? a.in.player[0] : m.x, cz = hunting ? a.in.player[2] : m.z;
+        tx = cx + std::cos(static_cast<double>(m.flyAngle)) * 10.0;
+        ty = hunting ? a.in.player[1] + 18.0 : m.y;
+        tz = cz + std::sin(static_cast<double>(m.flyAngle)) * 10.0;
+    }
+    const double x = tx - m.x, y = ty - m.y, z = tz - m.z;
+    const double length = std::max(1.0e-6, std::sqrt(x * x + y * y + z * z));
+    const double accel = m.variant == 1 ? 0.06 : 0.03;
+    m.vx += x / length * accel;
+    m.vy += y / length * accel;
+    m.vz += z / length * accel;
+    a.turnBody(yawTowards(m.vx, m.vz), 20.0f);
+    a.lookAhead();
+}
+
+// Bee: it drifts about in the air, and once angered flies at the player and stings once, poisoning them (Bee.doHurtTarget); having lost its sting it
+// dies within the minute.
+void bee(MobActs& a) {
+    Mob& m = a.m;
+    if (m.stateTicks > 0) {  // stung
+        if (--m.stateTicks == 0) a.mobs.hurt(m.id, 1000.0f, m.x, m.z, 0.0f, false, true);
+        m.angry = 0;
+    }
+    if (m.angry > 0) --m.angry;
+    double tx = m.flyTargetX, ty = m.flyTargetY, tz = m.flyTargetZ;
+    const bool hunting = m.angry > 0 && a.in.playerTargetable && a.in.difficulty > 0;
+    m.target = hunting ? 1 : 0;
+    if (hunting) {
+        tx = a.in.player[0];
+        ty = a.in.player[1] + 1.0;
+        tz = a.in.player[2];
+        if (a.distSq < 2.0) {
+            const bool blocked = a.shielded();
+            a.hurtPlayer(m.species->attack, 0.2f);
+            if (!blocked && a.in.difficulty >= 2) a.effectPlayer("poison", a.in.difficulty >= 3 ? 360 : 200, 0);
+            a.sound("entity.bee.sting", 1.0f, 1.0f);
+            m.stateTicks = 1000 + a.randomInt(200);
+            m.angry = 0;
+        }
+    } else if (--m.flyTimer <= 0) {
+        m.flyTimer = 40 + a.randomInt(60);
+        m.flyTargetX = m.x + a.randomInt(11) - 5;
+        m.flyTargetY = m.y + a.randomInt(5) - 2;
+        m.flyTargetZ = m.z + a.randomInt(11) - 5;
+        tx = m.flyTargetX, ty = m.flyTargetY, tz = m.flyTargetZ;
+    }
+    const double x = tx - m.x, y = ty - m.y, z = tz - m.z;
+    const double length = std::sqrt(x * x + y * y + z * z);
+    if (length > 0.3) {
+        const double accel = hunting ? 0.04 : 0.015;
+        m.vx += x / length * accel;
+        m.vy += y / length * accel;
+        m.vz += z / length * accel;
+        a.turnBody(yawTowards(x, z), 20.0f);
+    }
+    a.lookAhead();
+}
+
+// Goat (GoatAi's PrepareRamNearestTarget and RamTarget): every half minute to five minutes it lines up on a player a few blocks off and charges.
+// Running into stone, ore, packed ice or a log instead breaks off a horn. False while it is not charging. variant: the ticks left of a charge;
+// stateTicks: until the next one; flyTarget: the way it is going.
+bool goat(MobActs& a) {
+    Mob& m = a.m;
+    if (m.baby()) return false;
+    if (m.variant == 0) {
+        if (m.stateTicks == 0) m.stateTicks = 600 + a.randomInt(5400);
+        if (--m.stateTicks > 0) return false;
+        if (!a.in.playerTargetable || a.in.difficulty == 0 || a.distSq < 16.0 || a.distSq > 100.0 || std::abs(a.dy) > 1.0 || !a.canSeePlayer()) {
+            m.stateTicks = 40;
+            return false;
+        }
+        const double length = std::sqrt(a.dx * a.dx + a.dz * a.dz);
+        m.flyTargetX = a.dx / length;
+        m.flyTargetZ = a.dz / length;
+        m.variant = 40;
+        a.sound("entity.goat.prepare_ram", 1.0f, 1.0f);
+    }
+    --m.variant;
+    a.turnBody(yawTowards(m.flyTargetX, m.flyTargetZ), 90.0f);
+    a.lookAhead();
+    if (m.variant > 20) {  // (lowering its head)
+        a.stop();
+        return true;
+    }
+    m.vx = m.flyTargetX * 0.45;
+    m.vz = m.flyTargetZ * 0.45;
+    m.moveSpeed = 1.0f;
+    if (a.distSq < 2.0) {
+        a.hurtPlayer(m.species->attack, 1.2f);
+        a.sound("entity.goat.ram_impact", 1.0f, 1.0f);
+        m.variant = 0;
+    } else if (m.horizontalCollision) {
+        const std::string_view hit = blockRegistry().type(a.level.block(static_cast<int>(std::floor(m.x + m.flyTargetX * 0.8)), static_cast<int>(std::floor(m.y + 0.5)),
+                                                                     static_cast<int>(std::floor(m.z + m.flyTargetZ * 0.8)))).name;
+        const bool hard = hit == "stone" || hit == "packed_ice" || hit == "iron_ore" || hit == "coal_ore" || hit == "copper_ore" || hit == "emerald_ore" || hit.ends_with("_log");
+        if (hard && m.hornsLost < 2) {
+            ++m.hornsLost;
+            a.drop("goat_horn", 1);
+            a.sound("entity.goat.horn_break", 1.0f, 1.0f);
+        }
+        a.sound("entity.goat.ram_impact", 1.0f, 1.0f);
+        m.variant = 0;
+    }
+    return true;
+}
+
+// Witch.performRangedAttack and aiStep: a splash potion every three seconds, chosen by how far off the player is, and a drink of healing when
+// it is hurt. stateTicks: the ticks left of a drink.
+void witch(MobActs& a) {
+    Mob& m = a.m;
+    if (m.stateTicks > 0) {
+        if (--m.stateTicks == 0) m.health = std::min(m.healthValue(), m.health + 8.0f);
+    } else if (m.health < m.healthValue() && a.randomInt(20) == 0) {
+        m.stateTicks = 32;
+        a.sound("entity.witch.drink", 1.0f, 1.0f);
+    }
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < 16.0 * 16.0 && a.canSeePlayer();
+    m.target = hunting ? 1 : 0;
+    if (!hunting) {
+        a.wander();
+        return;
+    }
+    a.turnBody(yawTowards(a.dx, a.dz), 30.0f);
+    a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+    if (a.distSq > 100.0) a.walkToEntity(a.in.player[0], a.in.player[1], a.in.player[2], 1.0f);
+    else a.stop();
+    if (m.shootCooldown > 0) --m.shootCooldown;
+    if (m.stateTicks > 0 || m.shootCooldown > 0 || a.distSq > 100.0) return;
+    m.shootCooldown = 60;
+    const double horizontal = std::sqrt(a.dx * a.dx + a.dz * a.dz);
+    const MobEffectSpec effect = horizontal >= 8.0 ? MobEffectSpec{"slowness", 1800, 0, true, 1.0f}
+                                 : horizontal <= 3.0 && a.randomInt(4) == 0 ? MobEffectSpec{"weakness", 1800, 0, true, 1.0f}
+                                 : a.randomInt(2) == 0 ? MobEffectSpec{"poison", 900, 0, true, 1.0f}
+                                                       : MobEffectSpec{"instant_damage", 1, 0, true, 1.0f};
+    const double y = a.in.playerEyeY - 1.1 - m.eyeY() + horizontal * 0.2;
+    const double length = std::max(1.0e-6, std::sqrt(a.dx * a.dx + y * y + a.dz * a.dz));
+    a.mobs.shoot(Projectile::Kind::Potion, m.x, m.eyeY() - 0.1, m.z, a.dx / length * 0.75, y / length * 0.75, a.dz / length * 0.75, 0.0f, m.id);
+    a.mobs.projectiles().back().effects.push_back(effect);
+    a.sound("entity.witch.throw", 1.0f, 0.8f + a.random() * 0.4f);
+}
+
+// Silverfish: hurt, it calls the others out of the infested blocks round it (SilverfishWakeUpFriendsGoal); with nothing to do it burrows into a
+// stone beside it (SilverfishMergeWithStoneGoal). False, so that it goes on as any monster does.
+bool silverfish(MobActs& a) {
+    Mob& m = a.m;
+    const BlockRegistry& registry = blockRegistry();
+    const int bx = static_cast<int>(std::floor(m.x)), by = static_cast<int>(std::floor(m.y + 0.5)), bz = static_cast<int>(std::floor(m.z));
+    if (m.hurtTime == 9 && m.stateTicks == 0) m.stateTicks = 20;
+    if (m.stateTicks > 0 && --m.stateTicks == 0) {
+        for (int dy = -5; dy <= 5; ++dy) {
+            for (int dz = -10; dz <= 10; ++dz) {
+                for (int dx = -10; dx <= 10; ++dx) {
+                    const std::string_view name = registry.type(a.level.block(bx + dx, by + dy, bz + dz)).name;
+                    if (!name.starts_with("infested_") || !a.in.mobGriefing || !a.setBlock(bx + dx, by + dy, bz + dz, Block::Air)) continue;
+                    a.mobs.queueSpawn("silverfish", bx + dx + 0.5, by + dy, bz + dz + 0.5);
+                    if (a.random() < 0.5f) return false;
+                }
+            }
+        }
+    }
+    if (m.target == 0 && a.in.mobGriefing && a.randomInt(100) == 0) {
+        const int side = a.randomInt(4);
+        const int x = bx + (side == 0 ? 1 : side == 1 ? -1 : 0), z = bz + (side == 2 ? 1 : side == 3 ? -1 : 0);
+        const std::string name = registry.type(a.level.block(x, by, z)).name;
+        const auto infested = name == "stone" || name == "cobblestone" || name == "stone_bricks" || name == "deepslate" ? registry.find("infested_" + name) : std::nullopt;
+        if (infested && a.setBlock(x, by, z, *infested)) {
+            a.particle("poof", m.x, m.y + 0.2, m.z);
+            m.health = 0.0f;
+            m.deathTime = 100;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Creaking: it only moves while the player is not looking at it (Creaking.checkCanMove), and strikes when it gets there.
+void creaking(MobActs& a) {
+    Mob& m = a.m;
+    if (m.attackCooldown > 0) --m.attackCooldown;
+    const double range = static_cast<double>(m.species->follow);
+    const bool hunting = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < range * range && (m.target != 0 || a.canSeePlayer());
+    m.target = hunting ? 1 : 0;
+    if (!hunting) {
+        a.wander();
+        return;
+    }
+    const double x = m.x - a.in.player[0], y = m.y + 1.5 - a.in.playerEyeY, z = m.z - a.in.player[2];
+    const double length = std::max(1.0e-6, std::sqrt(x * x + y * y + z * z));
+    const double yaw = static_cast<double>(a.in.playerYaw / kDegrees), pitch = static_cast<double>(a.in.playerPitch / kDegrees);
+    const double dot = (-std::sin(yaw) * std::cos(pitch) * x - std::sin(pitch) * y + std::cos(yaw) * std::cos(pitch) * z) / length;
+    const bool watched = dot > 0.5 && length < 24.0 && a.canSeePlayer();
+    if (watched) {
+        if (m.action == 0.0f) a.sound("entity.creaking.freeze", 1.0f, 1.0f);
+        m.action = 1.0f;
+        a.stop();
+        return;
+    }
+    if (m.action != 0.0f) a.sound("entity.creaking.unfreeze", 1.0f, 1.0f);
+    m.action = 0.0f;
+    a.walkToEntity(a.in.player[0], a.in.player[1], a.in.player[2], 1.0f);
+    a.lookAt(a.in.player[0], a.in.playerEyeY, a.in.player[2]);
+    if (a.distSq < 4.0 && m.attackCooldown <= 0) {
+        m.attackCooldown = 40;
+        a.hurtPlayer(m.species->attack, 0.4f);
+        a.sound("entity.creaking.attack", 1.0f, 1.0f);
+    }
+}
+
+void swimmer(MobActs& a) {
+    Mob& m = a.m;
+    const std::string_view id = m.species->id;
+    if (id == "axolotl") return axolotl(a);
+    if (id == "frog") return frog(a);
+    if (id == "guardian" || id == "elder_guardian") return guardian(a);
+    if (id == "tadpole" && ++m.stateTicks >= 24000) {  // Tadpole.ageUp: a frog after twenty minutes
+        a.mobs.queueSpawn("frog", m.x, m.y, m.z);
+        a.sound("entity.tadpole.grow_up", 0.15f, 1.0f);
+        m.health = 0.0f;
+        m.deathTime = 100;
+        return;
+    }
+    if (!m.inWater) {
+        beached(a);
+        return;
+    }
+    if (id == "dolphin") return dolphin(a);
+    // Pufferfish.playerTouch: puffed up as a player comes near, and touching it hurts and poisons.
+    if (id == "pufferfish") {
+        if (m.attackCooldown > 0) --m.attackCooldown;
+        const bool near = a.in.playerTargetable && a.in.difficulty > 0 && a.distSq < 9.0;
+        if (near && m.variant == 0) a.sound("entity.puffer_fish.blow_up", 1.0f, 1.0f);
+        m.variant = near ? 2 : 0;
+        if (near && a.distSq < 1.2 && m.attackCooldown <= 0) {
+            m.attackCooldown = 20;
+            const bool blocked = a.shielded();
+            a.hurtPlayer(3.0f, 0.2f);
+            if (!blocked) a.effectPlayer("poison", 120, 0);
+            a.sound("entity.puffer_fish.sting", 1.0f, 1.0f);
+        }
+    }
+    if (m.hurtTime == 9 && (id == "squid" || id == "glow_squid")) a.mobs.emitAround(m, id == "squid" ? "squid_ink" : "glow_squid_ink", 20);
+    swimAround(a, swimSpeed(id));
+}
+
+}  // namespace
+
+bool tickSpecialBrain(MobActs& a) {
+    if (std::string_view(a.m.species->id) == "creaking") {
+        creaking(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "phantom") {
+        phantom(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "bee") {
+        bee(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "witch") {
+        witch(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "breeze") {
+        breeze(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "allay") {
+        allay(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "sniffer") return sniffer(a);
+    if (std::string_view(a.m.species->id) == "goat") return goat(a);
+    if (std::string_view(a.m.species->id) == "silverfish") return silverfish(a);
+    if (std::string_view(a.m.species->id) == "armadillo") return armadillo(a);
+    if (std::string_view(a.m.species->id) == "camel") return camel(a);
+    if (const std::string_view id = a.m.species->id; id == "ravager" || id == "zoglin") {
+        brute(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "wither") {
+        wither(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "vex") {
+        vex(a);
+        return true;
+    }
+    if (std::string_view(a.m.species->id) == "shulker") {
+        shulker(a);
+        return true;
+    }
+    if ((a.m.species->traits & kMobCube) != 0) {
+        cube(a);
+        return true;
+    }
+    if ((a.m.species->traits & kMobSwims) != 0) {
+        swimmer(a);
+        return true;
+    }
+    return false;
+}
+
+}  // namespace falcon

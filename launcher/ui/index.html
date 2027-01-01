@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Btelcon New Launcher</title>
+    <!-- Apply the saved choice before React starts, so an Android dark theme does not flash light. -->
+    <script>
+      (function () {
+        try {
+          var dark = window.localStorage.getItem('falcon-dark-theme') === '1';
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (e) { /* storage can be disabled */ }
+      })();
+    </script>
+    <style>
+      html, body { margin: 0; background: #f7f4f5; color: #2b1519; }
+      html[data-theme='dark'], html[data-theme='dark'] body { background: #121014; color: #f4ecef; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

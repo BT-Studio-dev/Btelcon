@@ -1,0 +1,66 @@
+# The 32-bit Windows launcher and client, for Windows 2000 (which has no 64-bit edition) and 32-bit XP.
+# Built with WinLibs' i686 MinGW on msvcrt, the C runtime those systems have. Windows 2000 itself cannot be run here: the job shows that it builds,
+# that the launcher draws its window on the old drawing path, and what the programs import.
+name: Windows 32-bit
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['website/**', 'docs/**', '**.md', '.github/workflows/discord.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      TOOLCHAIN: https://github.com/brechtsanders/winlibs_mingw/releases/download/15.3.0posix-14.0.0-msvcrt-r1/winlibs-i686-posix-dwarf-gcc-15.3.0-mingw-w64msvcrt-14.0.0-r1.zip
+      TOOLCHAIN_SHA256: 1dae12e4df5e979c8a9a4829afa3375dafcd71b855cd567942f8548956786563
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 32-bit MinGW
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\mingw32.zip" $env:TOOLCHAIN
+          $hash = (Get-FileHash "$env:RUNNER_TEMP\mingw32.zip" -Algorithm SHA256).Hash
+          if ($hash -ne $env:TOOLCHAIN_SHA256) { throw "toolchain checksum mismatch: $hash" }
+          7z x "$env:RUNNER_TEMP\mingw32.zip" "-o$env:RUNNER_TEMP\tc" | Out-Null
+          "$env:RUNNER_TEMP\tc\mingw32\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          & "$env:ProgramFiles\CMake\bin\cmake.exe" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+
+      - name: Build the launcher (with the client inside it)
+        shell: pwsh
+        run: |
+          & "$env:ProgramFiles\CMake\bin\cmake.exe" --build build --target falcon_launcher -j 4 -- -k 0
+
+      - name: What the programs import
+        shell: pwsh
+        run: |
+          foreach ($exe in 'dist-launcher\FalconLauncher.exe', 'build\licensed\Falcon.exe', 'build\launcher\fxkrnl32.dll') {
+            if (Test-Path $exe) { "== $exe"; objdump -p $exe | Select-String 'DLL Name|^\s+[0-9a-f]+\s+(<none>\s+)?[0-9a-f]+\s+\w+\s*$' }
+          }
+
+      - name: Draw the launcher's window
+        shell: pwsh
+        run: |
+          $env:FALCON_LAUNCHER_HOME = "$env:RUNNER_TEMP\home"
+          $p = Start-Process dist-launcher\FalconLauncher.exe -ArgumentList '--mock', 'ready', '--screenshot', "`"$env:RUNNER_TEMP\launcher.png`"" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'the launcher did not finish' }
+          Get-ChildItem "$env:FALCON_LAUNCHER_HOME" -Recurse -Filter *.log | ForEach-Object { Get-Content $_.FullName }
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\launcher.png")) { throw "no screenshot (exit $($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: falcon-win32
+          path: |
+            dist-launcher/FalconLauncher.exe
+            ${{ runner.temp }}/launcher.png
