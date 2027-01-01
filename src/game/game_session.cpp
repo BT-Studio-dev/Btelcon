@@ -363,11 +363,19 @@ GameSession::GameSession(ScreenServices& services, const ResourceManager& resour
                     playWorldSound(event, SoundSource::Blocks, volume, pitch, &at);
                 };
                 // (a bang that is not primed TNT follows the mobs' rule: creepers and fireballs are what they are here)
-                host.explosionDecay = [this](bool tnt) { return gameRuleOn(tnt ? "tnt_explosion_drop_decay" : "mob_explosion_drop_decay"); };
-                host.drops = [this](Block b) {
+                host.explosionDecay = [this](BlockPhysics::ExplosionSource source) {
+                    switch (source) {
+                        case BlockPhysics::ExplosionSource::Tnt:
+                        case BlockPhysics::ExplosionSource::PlayerTnt: return gameRuleOn("tnt_explosion_drop_decay");
+                        case BlockPhysics::ExplosionSource::Block: return gameRuleOn("block_explosion_drop_decay");
+                        case BlockPhysics::ExplosionSource::Mob: break;
+                    }
+                    return gameRuleOn("mob_explosion_drop_decay");
+                };
+                host.drops = [this](Block b, float explosionRadius) {
                     if (!gameRuleOn("block_drops")) return std::vector<ItemStack>{};
                     std::mt19937 random(rng_());
-                    return loot_ ? loot_->drops(b, ItemStack(), random) : std::vector<ItemStack>{};
+                    return loot_ ? loot_->drops(b, ItemStack(), random, 0.0f, explosionRadius) : std::vector<ItemStack>{};
                 };
                 host.player = [this] {
                     PhysicsPlayer p;
@@ -377,7 +385,7 @@ GameSession::GameSession(ScreenServices& services, const ResourceManager& resour
                     p.flying = player_.flying || player_.fallFlying;  // SimpleExplosionDamageCalculator.getKnockbackMultiplier: a flying player is not thrown
                     return p;
                 };
-                host.hurtPlayer = [this](float amount) { hurt(amount, false, false, DamageKind::Explosion); };  // (what block_physics asks about is an explosion)
+                host.hurtPlayer = [this](float amount, const char* cause) { hurt(amount, false, false, DamageKind::Generic, cause); };  // (falling stalactites and anvils)
                 host.light = [this](int lx, int ly, int lz, int& sky, int& blockLight) { renderer_.lightAt(lx, ly, lz, sky, blockLight); };
                 host.rainsAt = [this](int x, int y, int z) { return rainsAt(x, y, z); };  // (the rain waters farmland and puts fire out)
                 // What falls on a cell: the rain or the snow, or nothing (where the sky over it is closed, or the biome has no precipitation).
@@ -624,11 +632,16 @@ GameSession::GameSession(ScreenServices& services, const ResourceManager& resour
             };
             // TargetBlock.onProjectileHit: an arrow (or a fireball) of the world's own came to a block, and a target block among them answers
             // it with the signal its twenty (an arrow) or eight ticks hold.
-            mobHost.projectileHitBlock = [this](int x, int y, int z, int face, double hitX, double hitY, double hitZ, bool arrow, bool burning) {
+            mobHost.projectileHitBlock = [this](int x, int y, int z, int face, double hitX, double hitY, double hitZ, bool arrow, bool burning, const Projectile& shot) {
                 if (physics_) physics_->projectileHit(x, y, z, face, hitY, burning);
                 if (registry_) shatterPot(x, y, z);
                 if (redstone_ && registry_ && registry_->type(renderer_.level().block(x, y, z)).name == "target") {
-                    redstone_->projectileHit(x, y, z, hitX, hitY, hitZ, face, arrow);
+                    const int signal = redstone_->projectileHit(x, y, z, hitX, hitY, hitZ, face, arrow);
+                    // TargetBlockTrigger: the player's own arrow (owner and origin kept on the shot) that hit the target, with how far it was shot.
+                    if (signal > 0 && arrow && shot.ownerId == projectiles::kPlayerOwner) {
+                        const double far = std::hypot(hitX - shot.shotX, hitZ - shot.shotZ);
+                        advancementEvent("target_hit", {}, {}, {}, {}, {}, {}, signal, far);
+                    }
                 }
             };
             mobHost.lightFire = [this](int x, int y, int z) {
@@ -818,7 +831,6 @@ void GameSession::loadSave() {
     dragonEggPlaced_ = false;
     dragonGatewayOrder_.clear();
     endGatewayPositions_.clear();
-    gatewayCooldown_ = 0;
     if ((saved.dimension == 1 || saved.dimension == 2) && saved.hasPlayer) travelTo(saved.dimension, saved.player.x, saved.player.y, saved.player.z, false);  // (back in the Nether or the End)
 }
 

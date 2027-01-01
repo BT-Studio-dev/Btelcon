@@ -119,6 +119,11 @@ public:
     void renderItemInHand(WorldRenderer& world, const Matrix4f& viewProj, const ItemStack& stack, const std::array<double, 16>& arm, bool left, int sky, int block,
                           const ItemModelProperties& properties = {});
 
+    // A block a mob is holding (an enderman's), at the place MobRenderer gave.
+    void renderCarriedBlock(WorldRenderer& world, const Matrix4f& viewProj, Block carried, const std::array<double, 16>& place, int sky, int block);
+    // An item a mob holds somewhere other than a hand (a fox's, in its mouth): drawn with its ground display at the place MobRenderer gave.
+    void renderItemAt(WorldRenderer& world, const Matrix4f& viewProj, const ItemStack& stack, const std::array<double, 16>& place, int sky, int block);
+
     // Draws the blocks that fall and the TNT that burns (FallingBlockRenderer, TntRenderer): a whole block, the TNT swelling and flashing white at the end.
     void renderBlockEntities(WorldRenderer& world, const Matrix4f& viewProj, const std::vector<FallingBlock>& falling, const std::vector<PrimedTnt>& tnt, const std::array<double, 3>& cam,
                              double partialTick);
