@@ -120,7 +120,9 @@ Raw step logs could not be downloaded from this sandbox (the log host is outside
    - `src/game/game_session_render.cpp`: deleted the stale pre-split `debugLines` / `debugLinesRight` / `refreshSystemLines` / 2-arg `drawDebugScreen` definitions — upstream moved all of this to `game_session_f3.cpp`, which the port already contains — and the call site now passes `guiHeight`.
    - `include/falcon/render/hand_renderer.hpp` + `src/render/hand_renderer.cpp`: added upstream's `renderCarriedBlock` and `renderItemAt` declarations and implementations (the minecart code already called the first); Btelcon's skin extensions in the same files were kept.
 
-Next: harvest annotations from the runs of the CMake-registration commit (which compile the newly registered files for the first time) and fix whatever they name inside those files, until Android + Linux are green.
+3. **Port `pauseOnLostFocus`** (named by the CMake-registration run's annotations, in the newly compiled `game_session_f3.cpp:410`): added the `GameOptions` member (default `true`, "F3 + P"), its save/load lines in `game_options.cpp`, and gated `client.cpp`'s existing focus-loss pause (`keyPressed(256)`) on it — mirroring upstream, where the F3 toggle in the ported `game_session_f3.cpp` already expected all three.
+
+Next: re-harvest annotations from the runs of fixes 1–3 (the newly registered files compile for the first time in those runs, and the 40-line annotation cap may hide later errors), and repeat until Android + Linux are green.
 
 ## Re-checking this log later
 
