@@ -3,6 +3,7 @@
 #include "falcon/platform/dirs.hpp"
 #include "falcon/worldgen/random.hpp"
 #include "falcon/shaderpacks/shader_packs.hpp"
+#include "falcon/assets/zip_archive.hpp"
 #include "falcon/mods/mod_info.hpp"
 #include "falcon/util/options_file.hpp"
 #include "avatar.hpp"
@@ -27,6 +28,7 @@ extern char** environ;
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <condition_variable>
 #include <cstdlib>
 
@@ -235,10 +237,21 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
     // The shader pack the client last had on (it keeps the choice in falcon_options.txt). Read now so the
     // Shaders tab starts on the truth instead of showing every installed pack as enabled.
     std::string enabledShader;
+    std::vector<std::string> enabledPacks;
     int defaultSkin = -1;
     if (!mock) {
         const falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
         enabledShader = gameOptions.getString("shaderPack");
+        // The resource packs the client has on (falcon_options.txt keeps them as one '|' joined list of ids).
+        const std::string packList = gameOptions.getString("resourcePacks");
+        std::size_t at = 0;
+        while (at <= packList.size()) {
+            const std::size_t bar = packList.find('|', at);
+            std::string packId = packList.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
+            if (!packId.empty()) enabledPacks.push_back(packId);
+            if (bar == std::string::npos) break;
+            at = bar + 1;
+        }
         const int savedSkin = gameOptions.getInt("defaultSkin", -1);
         defaultSkin = savedSkin >= -1 && savedSkin <= 17 ? savedSkin : -1;
     }
@@ -256,7 +269,9 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
                   {"game", {{"status", "unknown"}, {"phase", ""}, {"label", ""}, {"done", 0}, {"total", 0}, {"error", nullptr}, {"version", options_.gameVersion}, {"data", mock || usableGameData().has_value()}}},
                   {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"darkTheme", !mock && loadConfig().value("darkTheme", false)}, {"fullscreen", false}, {"vsync", true}, {"defaultSkin", defaultSkin}}},
                   {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}}},
-                  {"shaders", {{"dir", narrow(shaderpacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", enabledShader}}}};
+                  {"shaders", {{"dir", narrow(shaderpacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", enabledShader}}},
+                  {"resourcepacks", {{"dir", narrow(resourcepacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", json(enabledPacks)}}},
+                  {"worlds", {{"dir", narrow(savesDir().wstring())}, {"busy", json::object()}, {"installed", json::array()}}}};
 }
 
 App::~App() { shutdown(); }
@@ -570,6 +585,74 @@ std::string App::handleMessage(const std::string& message) {
                     [this, projectId] { mutate([&](json& s) { s["shaders"]["busy"].erase(projectId); }); });
         return {};
     }
+    if (method == "searchResourcePacks") {
+        const std::string text = stringParam(params, "query");
+        const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
+        const int generation = ++packsSearchGeneration_;
+        enqueueMods([this, id, generation, text, offset] { searchPacksTask(id, generation, text, offset); }, id);
+        return {};  // (the answer comes through hooks_.emit when the network has answered)
+    }
+    if (method == "installResourcePack") {
+        const std::string projectId = stringParam(params, "projectId");
+        if (!Modrinth::isProjectId(projectId)) return fail("bad_project", "That is not a Modrinth project.");
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (state_["resourcepacks"]["busy"].contains(projectId)) return fail("busy", "That resource pack is already being installed.");
+        }
+        const std::string title = stringParam(params, "title").substr(0, 200);
+        mutate([&](json& s) { s["resourcepacks"]["busy"][projectId] = "Downloading…"; });
+        enqueueMods([this, id, projectId, title] { installResourcePackTask(id, projectId, title); }, id,
+                    [this, projectId] { mutate([&](json& s) { s["resourcepacks"]["busy"].erase(projectId); }); });
+        return {};
+    }
+    if (method == "removeResourcePack") {
+        const std::string packId = stringParam(params, "id");
+        if (packId.empty()) return fail("bad_pack", "No resource pack id.");
+        enqueueMods([this, id, packId] { removeResourcePackTask(id, packId); }, id);
+        return {};
+    }
+    if (method == "enableResourcePack") {
+        const std::string file = stringParam(params, "id");
+        const bool enabled = params.is_object() && params.contains("enabled") && params["enabled"].is_boolean() ? params["enabled"].get<bool>() : true;
+        // Only a pack this page lists may be switched: the id sent is its file name in the resourcepacks folder.
+        bool listed = false;
+        for (const auto& [projectId, entry] : loadInstalledResourcePacks().items()) {
+            (void)projectId;
+            if (entry.value("file", "") == file) listed = true;
+        }
+        if (!listed) return fail("not_found", "No resource pack called " + file + ".");
+        std::vector<std::string> ids = enabledResourcePacks();
+        const std::string packId = "file/" + file;
+        ids.erase(std::remove(ids.begin(), ids.end(), packId), ids.end());
+        if (enabled) ids.push_back(packId);
+        std::string joined;
+        for (const std::string& one : ids) joined += (joined.empty() ? "" : "|") + one;
+        falcon::OptionsFile options = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
+        options.set("resourcePacks", joined);
+        if (!options.save(clientGameDir() / "falcon_options.txt")) return fail("disk", "The resource pack choice could not be saved.");
+        mutate([&](json& s) { s["resourcepacks"]["enabled"] = json(ids); });
+        return ok();
+    }
+    if (method == "searchWorlds") {
+        const std::string text = stringParam(params, "query");
+        const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
+        const int generation = ++worldsSearchGeneration_;
+        enqueueMods([this, id, generation, text, offset] { searchWorldsTask(id, generation, text, offset); }, id);
+        return {};
+    }
+    if (method == "installWorld") {
+        const std::string projectId = stringParam(params, "projectId");
+        if (!Modrinth::isProjectId(projectId)) return fail("bad_project", "That is not a Modrinth project.");
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (state_["worlds"]["busy"].contains(projectId)) return fail("busy", "That world is already being installed.");
+        }
+        const std::string title = stringParam(params, "title").substr(0, 200);
+        mutate([&](json& s) { s["worlds"]["busy"][projectId] = "Downloading…"; });
+        enqueueMods([this, id, projectId, title] { installWorldTask(id, projectId, title); }, id,
+                    [this, projectId] { mutate([&](json& s) { s["worlds"]["busy"].erase(projectId); }); });
+        return {};
+    }
     if (method == "enableShader") {
         const std::string packId = stringParam(params, "id");
         if (packId.empty()) return fail("bad_shader", "No shader pack id.");
@@ -628,6 +711,8 @@ std::string App::handleMessage(const std::string& message) {
         if (which == "logs") folder /= "logs";
         else if (which == "mods") folder = modsDir();
         else if (which == "shaderpacks") folder = shaderpacksDir();
+        else if (which == "resourcepacks") folder = resourcepacksDir();
+        else if (which == "saves") folder = savesDir();
         else if (which == "game") {
 #ifdef __ANDROID__
             folder = clientGameDir();
@@ -1510,6 +1595,12 @@ fs::path App::shaderpacksDir() const { return clientGameDir() / "shaderpacks"; }
 
 fs::path App::shaderpacksIndexFile() const { return dataRoot() / "shaderpacks.json"; }
 
+fs::path App::resourcepacksDir() const { return clientGameDir() / "resourcepacks"; }
+
+fs::path App::resourcepacksIndexFile() const { return dataRoot() / "resourcepacks.json"; }
+
+fs::path App::savesDir() const { return clientGameDir() / "saves"; }
+
 fs::path App::clientGameDir() const {
 #ifdef __ANDROID__
     // Downloads stay in files/Falcon/game/<version>; options, saves and shader packs use the
@@ -1563,6 +1654,63 @@ json App::loadInstalledShaders() const {
                               {"iris", pack->iris},
                               {"native", pack->native}};
     }
+    return out;
+}
+
+// The resource packs this launcher installed, as it noted them (resourcepacks.json), those whose file is still in the resourcepacks folder.
+// Each entry carries `id`: the name the client knows the pack by ("file/<file>"), which is what Enable sends back.
+json App::loadInstalledResourcePacks() const {
+    json out = json::object();
+    if (options_.mock || !options_.mockState.empty()) return out;
+    std::string text;
+    if (!readFile(resourcepacksIndexFile(), text)) return out;
+    const json index = json::parse(text, nullptr, false);
+    if (!index.is_object()) return out;
+    std::error_code ec;
+    for (const auto& [projectId, entry] : index.items()) {
+        if (!entry.is_object() || !entry.contains("file") || !entry["file"].is_string()) continue;
+        const std::string file = entry["file"].get<std::string>();
+        if (!fs::exists(resourcepacksDir() / fs::path(widen(file)), ec)) continue;  // (deleted by hand: no longer installed)
+        const std::string name = entry.value("title", "");
+        out[projectId] = json{{"id", "file/" + file},
+                              {"projectId", projectId},
+                              {"name", name.empty() ? file : name},
+                              {"version", entry.value("version", "")},
+                              {"file", file}};
+    }
+    return out;
+}
+
+// The resource pack ids the client has on, as falcon_options.txt keeps them (one '|' joined list).
+std::vector<std::string> App::enabledResourcePacks() const {
+    std::vector<std::string> ids;
+    if (options_.mock || !options_.mockState.empty()) return ids;
+    const falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
+    const std::string list = gameOptions.getString("resourcePacks");
+    std::size_t at = 0;
+    while (at <= list.size()) {
+        const std::size_t bar = list.find('|', at);
+        std::string id = list.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
+        if (!id.empty()) ids.push_back(id);
+        if (bar == std::string::npos) break;
+        at = bar + 1;
+    }
+    return ids;
+}
+
+// The worlds in the client's saves folder (a folder with a level.dat in it), which is what the Saves page lists.
+// Only the folder name is read here; the world's own name lives inside level.dat, shown by the game's world list.
+json App::loadInstalledWorlds() const {
+    json out = json::array();
+    if (options_.mock || !options_.mockState.empty()) return out;
+    std::error_code ec;
+    std::vector<std::string> folders;
+    for (const auto& entry : fs::directory_iterator(savesDir(), ec)) {
+        if (!entry.is_directory(ec)) continue;
+        if (fs::exists(entry.path() / "level.dat", ec)) folders.push_back(narrow(entry.path().filename().wstring()));
+    }
+    std::sort(folders.begin(), folders.end());
+    for (const std::string& folder : folders) out.push_back(json{{"folder", folder}, {"name", folder}});
     return out;
 }
 
@@ -1851,6 +1999,303 @@ void App::removeShaderTask(const json& id, std::string packId) {
     const json installed = loadInstalledShaders();
     mutate([&](json& s) { s["shaders"]["installed"] = installed; });
     answerLater(id, true, json{});
+}
+
+void App::searchPacksTask(const json& id, int generation, std::string text, int offset) {
+    // As on the Mods and Shaders pages: a search the player has replaced must still answer, so no spinner is left waiting.
+    const auto superseded = [&] { return generation != packsSearchGeneration_.load() || stopping_.load(); };
+    if (superseded()) return answerLater(id, true, json{{"superseded", true}});
+    if (options_.mock || !options_.mockState.empty()) {
+        if (!modsSleep(450)) return answerLater(id, true, json{{"superseded", true}});
+        return answerLater(id, true, json{{"hits", json::array()}, {"offset", offset}, {"limit", kModsPageSize}, {"total", 0}, {"query", text}});
+    }
+    ModQuery query;
+    query.text = text;
+    query.gameVersion = options_.gameVersion;
+    query.offset = offset;
+    query.limit = kModsPageSize;
+    {  // (the resourcepacks folder is the truth about what is installed)
+        const json installed = loadInstalledResourcePacks();
+        mutate([&](json& s) { s["resourcepacks"]["installed"] = installed; });
+    }
+    auto page = modrinth_.searchPacks(query);
+    if (!page) return answerLater(id, false, errorJson(page.error));
+    if (page->hits.empty() && !query.gameVersion.empty()) {  // (as on the Mods page: look once without the version facet)
+        ModQuery anyVersion = query;
+        anyVersion.gameVersion.clear();
+        const auto wider = modrinth_.searchPacks(anyVersion);
+        if (wider && !wider->hits.empty()) page = wider;
+    }
+    if (superseded()) return answerLater(id, true, json{{"superseded", true}});
+    std::vector<std::string> urls, fallbackUrls;
+    for (const ModHit& hit : page->hits) {
+        urls.push_back(hit.iconUrl);
+        fallbackUrls.push_back(hit.fallbackIconUrl);
+    }
+    const std::vector<std::string> icons = modrinth_.icons(urls, fallbackUrls);
+    json hits = json::array();
+    for (std::size_t i = 0; i < page->hits.size(); ++i) {
+        const ModHit& hit = page->hits[i];
+        hits.push_back(json{{"projectId", hit.projectId}, {"slug", hit.slug}, {"title", hit.title}, {"description", hit.description}, {"author", hit.author}, {"icon", icons[i]}, {"downloads", hit.downloads}, {"categories", hit.categories}});
+    }
+    answerLater(id, true, json{{"hits", hits}, {"offset", page->offset}, {"limit", page->limit}, {"total", page->total}, {"query", text}});
+}
+
+void App::installResourcePackTask(const json& id, std::string projectId, std::string title) {
+    const bool mock = options_.mock || !options_.mockState.empty();
+    const auto finish = [&](const json& installedEntry, const Error* error) {
+        mutate([&](json& s) {
+            s["resourcepacks"]["busy"].erase(projectId);
+            if (error == nullptr) {
+                if (mock) s["resourcepacks"]["installed"][projectId] = installedEntry;
+                else s["resourcepacks"]["installed"] = loadInstalledResourcePacks();
+            }
+        });
+        if (error != nullptr) {
+            logLine("the resource pack " + projectId + " was not installed: " + error->code + ": " + error->message);
+            answerLater(id, false, errorJson(*error));
+        } else {
+            answerLater(id, true, json{{"projectId", projectId}, {"file", installedEntry.value("file", "")}, {"version", installedEntry.value("version", "")}});
+        }
+    };
+    if (mock) {
+        if (!modsSleep(900)) {
+            const Error closing{"cancelled", "The launcher is closing."};
+            return finish(json::object(), &closing);
+        }
+        const std::string file = "sample-" + projectId + "-1.0.0.zip";
+        const json entry = {{"id", "file/" + file}, {"projectId", projectId}, {"name", title.empty() ? projectId : title}, {"version", "1.0.0"}, {"file", file}};
+        return finish(entry, nullptr);
+    }
+    // Resource packs are .zip files, filed under a game version; when none is filed under this one, the newest of any version.
+    auto file = modrinth_.chooseFile(projectId, options_.gameVersion, "", ".zip");
+    if (!file && file.error.code == "no_file") file = modrinth_.chooseFile(projectId, "", "", ".zip");
+    if (!file) {
+        const Error error = file.error;
+        return finish(json::object(), &error);
+    }
+    mutate([&](json& s) { s["resourcepacks"]["busy"][projectId] = "Downloading " + file->filename + "…"; });
+    const auto done = modrinth_.install(*file, title.empty() ? projectId : title, resourcepacksDir(), modsCancel_);
+    if (!done) {
+        const Error error = done.error;
+        return finish(json::object(), &error);
+    }
+    std::string text;
+    json index = readFile(resourcepacksIndexFile(), text) ? json::parse(text, nullptr, false) : json::object();
+    if (!index.is_object()) index = json::object();
+    const json entry = {{"title", done->title}, {"version", done->versionNumber}, {"file", done->file}};
+    if (index.contains(projectId) && index[projectId].is_object() && index[projectId].value("file", "") != done->file) {
+        std::error_code ec;
+        fs::remove(resourcepacksDir() / fs::path(widen(index[projectId].value("file", ""))), ec);
+    }
+    index[projectId] = entry;
+    writeFileAtomic(resourcepacksIndexFile(), dump(index));
+    finish(entry, nullptr);
+}
+
+void App::removeResourcePackTask(const json& id, std::string packId) {
+    if (packId.find_first_of("/\\") != std::string::npos || packId.find("..") != std::string::npos) {
+        answerLater(id, false, errorJson(Error{"bad_pack", "That is not a resource pack name."}));
+        return;
+    }
+    const fs::path target = resourcepacksDir() / fs::path(widen(packId));
+    std::error_code ec;
+    if (!fs::exists(target, ec)) {
+        answerLater(id, false, errorJson(Error{"not_found", "No resource pack called " + packId + "."}));
+        return;
+    }
+    // Forget it in the index and in the client's enabled list too, so nothing points at a file that is gone.
+    std::string text;
+    json index = readFile(resourcepacksIndexFile(), text) ? json::parse(text, nullptr, false) : json::object();
+    if (index.is_object()) {
+        for (auto it = index.begin(); it != index.end();) {
+            if (it->is_object() && it->value("file", "") == packId) it = index.erase(it);
+            else ++it;
+        }
+        writeFileAtomic(resourcepacksIndexFile(), dump(index));
+    }
+    std::vector<std::string> ids = enabledResourcePacks();
+    const std::string enabledId = "file/" + packId;
+    ids.erase(std::remove(ids.begin(), ids.end(), enabledId), ids.end());
+    std::string joined;
+    for (const std::string& oneId : ids) joined += (joined.empty() ? "" : "|") + oneId;
+    falcon::OptionsFile options = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
+    options.set("resourcePacks", joined);
+    options.save(clientGameDir() / "falcon_options.txt");
+    if (fs::is_directory(target, ec)) fs::remove_all(target, ec);
+    else fs::remove(target, ec);
+    if (ec) {
+        answerLater(id, false, errorJson(Error{"remove_failed", "The resource pack could not be removed: " + ec.message() + "."}));
+        return;
+    }
+    const json installed = loadInstalledResourcePacks();
+    mutate([&](json& s) {
+        s["resourcepacks"]["installed"] = installed;
+        s["resourcepacks"]["enabled"] = json(ids);
+    });
+    answerLater(id, true, json{});
+}
+
+void App::searchWorldsTask(const json& id, int generation, std::string text, int offset) {
+    const auto superseded = [&] { return generation != worldsSearchGeneration_.load() || stopping_.load(); };
+    if (superseded()) return answerLater(id, true, json{{"superseded", true}});
+    if (options_.mock || !options_.mockState.empty()) {
+        if (!modsSleep(450)) return answerLater(id, true, json{{"superseded", true}});
+        return answerLater(id, true, json{{"hits", json::array()}, {"offset", offset}, {"limit", kModsPageSize}, {"total", 0}, {"query", text}});
+    }
+    ModQuery query;
+    query.text = text;
+    query.gameVersion = options_.gameVersion;
+    query.offset = offset;
+    query.limit = kModsPageSize;
+    {  // (the saves folder is the truth about what worlds are there)
+        const json installed = loadInstalledWorlds();
+        mutate([&](json& s) { s["worlds"]["installed"] = installed; });
+    }
+    auto page = modrinth_.searchWorlds(query);
+    if (!page) return answerLater(id, false, errorJson(page.error));
+    if (page->hits.empty() && !query.gameVersion.empty()) {
+        ModQuery anyVersion = query;
+        anyVersion.gameVersion.clear();
+        const auto wider = modrinth_.searchWorlds(anyVersion);
+        if (wider && !wider->hits.empty()) page = wider;
+    }
+    if (superseded()) return answerLater(id, true, json{{"superseded", true}});
+    std::vector<std::string> urls, fallbackUrls;
+    for (const ModHit& hit : page->hits) {
+        urls.push_back(hit.iconUrl);
+        fallbackUrls.push_back(hit.fallbackIconUrl);
+    }
+    const std::vector<std::string> icons = modrinth_.icons(urls, fallbackUrls);
+    json hits = json::array();
+    for (std::size_t i = 0; i < page->hits.size(); ++i) {
+        const ModHit& hit = page->hits[i];
+        hits.push_back(json{{"projectId", hit.projectId}, {"slug", hit.slug}, {"title", hit.title}, {"description", hit.description}, {"author", hit.author}, {"icon", icons[i]}, {"downloads", hit.downloads}, {"categories", hit.categories}});
+    }
+    answerLater(id, true, json{{"hits", hits}, {"offset", page->offset}, {"limit", page->limit}, {"total", page->total}, {"query", text}});
+}
+
+void App::installWorldTask(const json& id, std::string projectId, std::string title) {
+    const bool mock = options_.mock || !options_.mockState.empty();
+    const auto finish = [&](const std::string& folder, const Error* error) {
+        mutate([&](json& s) {
+            s["worlds"]["busy"].erase(projectId);
+            if (error == nullptr) s["worlds"]["installed"] = loadInstalledWorlds();
+        });
+        if (error != nullptr) {
+            logLine("the world " + projectId + " was not installed: " + error->code + ": " + error->message);
+            answerLater(id, false, errorJson(*error));
+        } else {
+            answerLater(id, true, json{{"projectId", projectId}, {"folder", folder}});
+        }
+    };
+    if (mock) {
+        if (!modsSleep(900)) {
+            const Error closing{"cancelled", "The launcher is closing."};
+            return finish("", &closing);
+        }
+        return finish(title.empty() ? projectId : title, nullptr);
+    }
+    auto finishError = [&](std::string code, std::string message) { return finish("", &Error{code, message}); };
+    // Worlds are .zip files, filed under a game version; when none is filed under this one, the newest of any version.
+    auto file = modrinth_.chooseFile(projectId, options_.gameVersion, "", ".zip");
+    if (!file && file.error.code == "no_file") file = modrinth_.chooseFile(projectId, "", "", ".zip");
+    if (!file) return finish("", &file.error);
+    mutate([&](json& s) { s["worlds"]["busy"][projectId] = "Downloading " + file->filename + "…"; });
+    const fs::path temporary = dataRoot() / "world-downloads" / (projectId + ".zip");
+    const auto done = modrinth_.downloadTo(*file, temporary, modsCancel_);
+    std::error_code ignored;
+    if (!done) {
+        fs::remove(temporary, ignored);
+        return finish("", &done.error);
+    }
+    const auto zip = falcon::ZipArchive::open(temporary);
+    if (!zip) {
+        fs::remove(temporary, ignored);
+        return finishError("bad_world", "That download is not a zip a world can be unpacked from.");
+    }
+    // The world folder is the one holding level.dat (a download may wrap the world in a folder of its name, or hold it at the root).
+    std::string root;
+    bool rooted = false;
+    for (const std::string& name : zip->names()) {
+        if (name == "level.dat") {
+            root.clear();
+            rooted = true;
+            break;
+        }
+        if (name.size() > 11 && name.ends_with("/level.dat")) {
+            root = name.substr(0, name.find('/'));
+            rooted = true;
+            break;
+        }
+    }
+    if (!rooted) {
+        fs::remove(temporary, ignored);
+        return finishError("bad_world", "That download is not a world (it has no level.dat).");
+    }
+    std::string folderName = root;
+    if (folderName.empty()) {
+        folderName = title.empty() ? projectId : title;
+        for (char& c : folderName) {
+            const bool alnum = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+            if (!alnum && c != '-' && c != '_') c = '-';
+        }
+        while (folderName.size() > 1 && folderName.front() == '-') folderName.erase(folderName.begin());
+        if (folderName.empty() || folderName == "-") folderName = projectId;
+    }
+    const fs::path target = savesDir() / folderName;
+    std::error_code ec;
+    if (fs::exists(target, ec)) {
+        fs::remove(temporary, ignored);
+        return finishError("already_installed", "A world called " + folderName + " is already in your saves folder.");
+    }
+    fs::create_directories(target, ec);
+    if (ec) {
+        fs::remove(temporary, ignored);
+        return finishError("disk", "The saves folder could not be made: " + ec.message() + ".");
+    }
+    // Unpack, staying inside the new world folder whatever the entry names claim.
+    bool unpacked = true;
+    for (const std::string& name : zip->names()) {
+        std::string rel = name;
+        if (!root.empty()) {
+            if (name == root || name.rfind(root + "/", 0) != 0) continue;
+            rel = name.substr(root.size() + 1);
+        }
+        if (rel.empty() || rel.back() == '/') continue;  // (a folder entry: its files make it)
+        bool safe = rel.front() != '/';
+        for (std::size_t segmentAt = 0; safe && segmentAt <= rel.size();) {
+            const std::size_t slash = rel.find('/', segmentAt);
+            const std::string part = rel.substr(segmentAt, slash == std::string::npos ? std::string::npos : slash - segmentAt);
+            if (part.empty() || part == "..") safe = false;
+            if (slash == std::string::npos) break;
+            segmentAt = slash + 1;
+        }
+        const auto bytes = safe ? zip->read(name) : std::nullopt;
+        if (!bytes) {
+            unpacked = false;
+            break;
+        }
+        const fs::path out = target / fs::path(widen(rel));
+        if (out.has_parent_path()) fs::create_directories(out.parent_path(), ec);
+        std::ofstream fileOut(out, std::ios::binary | std::ios::trunc);
+        if (ec || !fileOut) {
+            unpacked = false;
+            break;
+        }
+        fileOut.write(reinterpret_cast<const char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
+        if (!fileOut) {
+            unpacked = false;
+            break;
+        }
+    }
+    fs::remove(temporary, ignored);
+    if (!unpacked) {
+        fs::remove_all(target, ec);
+        return finishError("bad_world", "That world could not be unpacked, so it was not installed.");
+    }
+    logLine("installed the world " + (title.empty() ? projectId : title) + " as " + folderName);
+    finish(folderName, nullptr);
 }
 
 // Helper for mock shader search

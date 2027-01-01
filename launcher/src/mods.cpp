@@ -155,8 +155,8 @@ std::string Modrinth::imageMime(std::string_view b) {
     return {};
 }
 
-std::string Modrinth::searchUrl(const ModQuery& q) const {
-    json facets = json::array({json::array({"project_type:mod"})});
+std::string Modrinth::searchUrl(const ModQuery& q, const std::string& projectType) const {
+    json facets = json::array({json::array({"project_type:" + projectType})});
     if (isGameVersion(q.gameVersion)) facets.push_back(json::array({"versions:" + q.gameVersion}));
     if (isLoader(q.loader)) facets.push_back(json::array({"categories:" + q.loader}));
     const int limit = std::clamp(q.limit, 1, 50);
@@ -282,6 +282,22 @@ Result<ShaderSearchPage> Modrinth::searchShaders(const ShaderQuery& query) {
     const HttpResponse r = http_.get(searchShadersUrl(query), {{"Accept", "application/json"}});
     if (!r.ok()) return httpFailure<ShaderSearchPage>(r, "the shader search");
     auto page = parseShaderSearch(r.body);
+    if (page) preferRawIcons(http_, apiBase_, page->hits);
+    return page;
+}
+
+Result<ModSearchPage> Modrinth::searchPacks(const ModQuery& query) {
+    const HttpResponse r = http_.get(searchUrl(query, "resourcepack"), {{"Accept", "application/json"}});
+    if (!r.ok()) return httpFailure<ModSearchPage>(r, "the search");
+    auto page = parseSearch(r.body);
+    if (page) preferRawIcons(http_, apiBase_, page->hits);
+    return page;
+}
+
+Result<ModSearchPage> Modrinth::searchWorlds(const ModQuery& query) {
+    const HttpResponse r = http_.get(searchUrl(query, "world"), {{"Accept", "application/json"}});
+    if (!r.ok()) return httpFailure<ModSearchPage>(r, "the search");
+    auto page = parseSearch(r.body);
     if (page) preferRawIcons(http_, apiBase_, page->hits);
     return page;
 }
@@ -422,6 +438,42 @@ Result<InstalledMod> Modrinth::install(const ModFile& file, const std::string& t
     done.file = name;
     done.sha1 = file.sha1;
     return R::success(std::move(done));
+}
+
+Result<std::string> Modrinth::downloadTo(const ModFile& file, const fs::path& to, const std::atomic<bool>& cancel) {
+    using R = Result<std::string>;
+    if (!isModrinthFileUrl(file.url) || !isHex40(file.sha1)) return R::fail("bad_file", "Modrinth named a file this launcher will not download.");
+    std::error_code ec;
+    if (to.has_parent_path()) fs::create_directories(to.parent_path(), ec);
+    if (ec) return R::fail("disk", "The folder could not be made: " + ec.message() + ".");
+    const fs::path temporary = to.parent_path() / (".falcon-" + randomHex(6) + ".part");
+    const HttpResponse r = http_.download(file.url, temporary, nullptr, &cancel);
+    const auto discard = [&] {
+        std::error_code ignored;
+        fs::remove(temporary, ignored);
+    };
+    if (!r.ok()) {
+        discard();
+        if (r.error == "cancelled") return R::fail("cancelled", "The download was cancelled.");
+        if (r.status == 0) return R::fail("network", "The file could not be downloaded (" + (r.error.empty() ? std::string("no answer") : r.error) + ").");
+        return R::fail("http", "The download failed with status " + std::to_string(r.status) + ".");
+    }
+    const std::uintmax_t size = fs::file_size(temporary, ec);
+    if (ec || size == 0 || size > kMaxModBytes || (file.size != 0 && size != file.size)) {
+        discard();
+        return R::fail("bad_file", "The downloaded file is not the size Modrinth named, so it was not unpacked.");
+    }
+    if (sha1FileHex(temporary) != file.sha1) {
+        discard();
+        return R::fail("hash_mismatch", "The download does not match Modrinth's checksum, so it was not unpacked.");
+    }
+    fs::remove(to, ec);
+    fs::rename(temporary, to, ec);
+    if (ec) {
+        discard();
+        return R::fail("disk", "The downloaded file could not be put in its place: " + ec.message() + ".");
+    }
+    return R::success(std::string{});
 }
 
 }  // namespace launcher

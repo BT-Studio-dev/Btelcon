@@ -79,6 +79,9 @@ public:
 
     [[nodiscard]] Result<ModSearchPage> search(const ModQuery& query);
     [[nodiscard]] Result<ShaderSearchPage> searchShaders(const ShaderQuery& query);
+    // The Resource Packs and Saves pages: the same search, filed under the other project types.
+    [[nodiscard]] Result<ModSearchPage> searchPacks(const ModQuery& query);
+    [[nodiscard]] Result<ModSearchPage> searchWorlds(const ModQuery& query);
     // The pictures as "data:image/...;base64,..." addresses (the page may not load anything from the network itself), in the order of `urls`; "" where there is none. Fetched side by side, remembered.
     // When `fallbackUrls` has an entry at the same index, it is tried if the preferred picture cannot be fetched or decoded.
     [[nodiscard]] std::vector<std::string> icons(const std::vector<std::string>& urls, const std::vector<std::string>& fallbackUrls = {});
@@ -86,9 +89,11 @@ public:
     [[nodiscard]] Result<ModFile> chooseFile(const std::string& projectId, const std::string& gameVersion, const std::string& loader, std::string_view extension = ".jar");
     // Downloads the file into `modsDir` (through a temporary name, checked, then moved to its place; a file of the same name is replaced).
     [[nodiscard]] Result<InstalledMod> install(const ModFile& file, const std::string& title, const std::filesystem::path& modsDir, const std::atomic<bool>& cancel);
+    // Downloads a file to an exact path (checked the same way: host, size, SHA-1), for what is unpacked rather than kept as a file (a downloaded world).
+    [[nodiscard]] Result<std::string> downloadTo(const ModFile& file, const std::filesystem::path& to, const std::atomic<bool>& cancel);
 
     // ---- pure parts, exposed for the tests ----
-    [[nodiscard]] std::string searchUrl(const ModQuery& query) const;
+    [[nodiscard]] std::string searchUrl(const ModQuery& query, const std::string& projectType = "mod") const;
     [[nodiscard]] std::string searchShadersUrl(const ShaderQuery& query) const;
     [[nodiscard]] std::string versionsUrl(const std::string& projectId, const std::string& gameVersion, const std::string& loader) const;
     [[nodiscard]] static Result<ModSearchPage> parseSearch(const std::string& json);

@@ -28,6 +28,8 @@ const base = (): LauncherState => ({
   settings: { keepOpen: true, autoUpdate: true, darkTheme: false, defaultSkin: -1 },
   mods: { dir: 'C:/Users/you/AppData/Local/Falcon/mods', gameVersion: '26.4', installed: {}, busy: {} },
   shaders: { dir: 'C:/Users/you/AppData/Local/Falcon/shaderpacks', gameVersion: '26.4', installed: {}, busy: {}, enabled: '' },
+  resourcepacks: { dir: 'C:/Users/you/AppData/Local/Falcon/game/resourcepacks', gameVersion: '26.4', installed: {}, busy: {}, enabled: [] },
+  worlds: { dir: 'C:/Users/you/AppData/Local/Falcon/game/saves', busy: {}, installed: [] },
 
 });
 

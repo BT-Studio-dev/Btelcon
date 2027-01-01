@@ -109,9 +109,15 @@ private:
     void searchShadersTask(const nlohmann::json& id, int generation, std::string text, int offset);
     void installShaderTask(const nlohmann::json& id, std::string projectId, std::string title);
     void removeShaderTask(const nlohmann::json& id, std::string packId);
+    // Resource packs (the client's <game>/resourcepacks folder, switched on through falcon_options.txt)
+    void searchPacksTask(const nlohmann::json& id, int generation, std::string text, int offset);
+    void installResourcePackTask(const nlohmann::json& id, std::string projectId, std::string title);
+    void removeResourcePackTask(const nlohmann::json& id, std::string packId);
     [[nodiscard]] nlohmann::json mockShaderSearch(const std::string& text, int offset, int limit) const;
     [[nodiscard]] nlohmann::json loadInstalledMods() const;
     [[nodiscard]] nlohmann::json loadInstalledShaders() const;
+    [[nodiscard]] nlohmann::json loadInstalledResourcePacks() const;
+    [[nodiscard]] std::vector<std::string> enabledResourcePacks() const;
     [[nodiscard]] std::filesystem::path modsDir() const;
     [[nodiscard]] std::filesystem::path modsIndexFile() const;
     // The folder the client plays from (options and shader packs live there): the same one the client picks when
@@ -120,6 +126,13 @@ private:
     [[nodiscard]] std::filesystem::path clientGameDir() const;
     [[nodiscard]] std::filesystem::path shaderpacksDir() const;
     [[nodiscard]] std::filesystem::path shaderpacksIndexFile() const;
+    [[nodiscard]] std::filesystem::path resourcepacksDir() const;
+    [[nodiscard]] std::filesystem::path resourcepacksIndexFile() const;
+    // Worlds, for the Saves page: downloaded into the client's saves folder, listed from what is there.
+    void searchWorldsTask(const nlohmann::json& id, int generation, std::string text, int offset);
+    void installWorldTask(const nlohmann::json& id, std::string projectId, std::string title);
+    [[nodiscard]] nlohmann::json loadInstalledWorlds() const;
+    [[nodiscard]] std::filesystem::path savesDir() const;
     bool modsSleep(int milliseconds);
 
     bool sleepUnlessCancelled(int milliseconds);
@@ -159,6 +172,8 @@ private:
     std::atomic<int> modsPending_{0};  // tasks queued or running
     std::atomic<int> modsSearchGeneration_{0};
     std::atomic<int> shadersSearchGeneration_{0};
+    std::atomic<int> packsSearchGeneration_{0};
+    std::atomic<int> worldsSearchGeneration_{0};
     std::atomic<bool> modsCancel_{false};
 };
 

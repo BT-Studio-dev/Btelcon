@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { call } from '../bridge';
 import { dashedUuid } from '../format';
-import { Box, Check, Copy, Gear, HomeIcon, SignOut, Sparkles, Terminal } from '../icons';
+import { Box, Check, Copy, Gear, Globe, HomeIcon, Layers, SignOut, Sparkles, Terminal } from '../icons';
 import { falconLogo } from '../logo';
 import type { Account } from '../types';
 import { Avatar } from './Avatar';
 
-export type Page = 'home' | 'mods' | 'shaders' | 'logs' | 'settings';
+export type Page = 'home' | 'mods' | 'shaders' | 'resourcepacks' | 'worlds' | 'logs' | 'settings';
 
 function NavButton({ label, active, onClick, children }: { label: string; active: boolean; onClick: () => void; children: ReactNode }) {
   return (
@@ -98,6 +98,12 @@ export function Sidebar({ page, onPage, account, running }: { page: Page; onPage
         </NavButton>
         <NavButton label="Shaders" active={page === 'shaders'} onClick={() => onPage('shaders')}>
           <Sparkles size={18} />
+        </NavButton>
+        <NavButton label="Resource Packs" active={page === 'resourcepacks'} onClick={() => onPage('resourcepacks')}>
+          <Layers size={18} />
+        </NavButton>
+        <NavButton label="Saves" active={page === 'worlds'} onClick={() => onPage('worlds')}>
+          <Globe size={18} />
         </NavButton>
         <NavButton label="Logs" active={page === 'logs'} onClick={() => onPage('logs')}>
           <Terminal size={18} />

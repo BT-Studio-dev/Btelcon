@@ -76,6 +76,21 @@ export interface ShaderSearchResult {
   superseded?: boolean;
 }
 
+/** A resource pack this launcher installed from Modrinth. `id` is the name the client knows it by ("file/<file>"). */
+export interface InstalledResourcePack {
+  id: string;
+  projectId: string;
+  name: string;
+  version: string;
+  file: string;
+}
+
+/** A world folder in the client's saves folder (what the Saves page lists). */
+export interface InstalledWorld {
+  folder: string;
+  name: string;
+}
+
 /** An installed shader pack. */
 export interface ShaderPackInfo {
   id: string;
@@ -112,5 +127,7 @@ export interface LauncherState {
   settings: { keepOpen: boolean; autoUpdate: boolean; darkTheme: boolean; defaultSkin: number };
   mods: { dir: string; gameVersion: string; installed: Record<string, InstalledMod>; busy: Record<string, string> };
   shaders: { dir: string; gameVersion: string; installed: Record<string, ShaderPackInfo>; busy: Record<string, string>; enabled: string };
+  resourcepacks: { dir: string; gameVersion: string; installed: Record<string, InstalledResourcePack>; busy: Record<string, string>; enabled: string[] };
+  worlds: { dir: string; busy: Record<string, string>; installed: InstalledWorld[] };
 }
 

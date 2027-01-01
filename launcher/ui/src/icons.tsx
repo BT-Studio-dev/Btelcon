@@ -158,3 +158,17 @@ export const Sparkles = ({ size, ...p }: IconProps) => (
     <path d="M20 3v4M22 5h-4M4 17v2M5 18H3" />
   </svg>
 );
+
+export const Layers = ({ size, ...p }: IconProps) => (
+  <svg {...base(size)} {...p}>
+    <path d="M12 3l9 5-9 5-9-5 9-5z" />
+    <path d="M3 13l9 5 9-5" />
+  </svg>
+);
+
+export const Globe = ({ size, ...p }: IconProps) => (
+  <svg {...base(size)} {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c2.5 2.5 3.9 5.6 3.9 9S14.5 18.5 12 21c-2.5-2.5-3.9-5.6-3.9-9S9.5 5.5 12 3z" />
+  </svg>
+);

@@ -4,6 +4,8 @@ import { LogsPage } from './components/LogsPage';
 import { ModsPage } from './components/ModsPage';
 import { SettingsPage } from './components/SettingsPage';
 import { Setup } from './components/Setup';
+import { ResourcePacksPage } from './components/ResourcePacksPage';
+import { SavesPage } from './components/SavesPage';
 import { ShadersPage } from './components/ShadersPage';
 import { SignIn } from './components/SignIn';
 import { Sidebar } from './components/Sidebar';
@@ -14,7 +16,7 @@ import { falconLogo } from './logo';
 
 const pageFromHash = (): Page => {
   const hash = window.location.hash.replace('#', '');
-  if (hash === 'settings' || hash === 'logs' || hash === 'mods' || hash === 'shaders') return hash;
+  if (hash === 'settings' || hash === 'logs' || hash === 'mods' || hash === 'shaders' || hash === 'resourcepacks' || hash === 'worlds') return hash;
   return 'home';
 };
 
@@ -70,6 +72,8 @@ export default function App() {
             {page === 'home' && <InstancePage state={state} />}
             {page === 'mods' && <ModsPage state={state} />}
             {page === 'shaders' && <ShadersPage state={state} />}
+            {page === 'resourcepacks' && <ResourcePacksPage state={state} />}
+            {page === 'worlds' && <SavesPage state={state} />}
             {page === 'logs' && <LogsPage state={state} />}
             {page === 'settings' && <SettingsPage state={state} />}
           </div>
