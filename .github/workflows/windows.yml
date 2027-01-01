@@ -43,9 +43,22 @@ jobs:
       - name: Build the client and the launcher
         shell: pwsh
         run: |
-          & "$env:ProgramFiles\CMake\bin\cmake.exe" --build --preset release -j 4 -- -k 0
+          & "$env:ProgramFiles\CMake\bin\cmake.exe" --build --preset release -j 4 -- -k 0 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\windows-build.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:ProgramFiles\CMake\bin\cmake.exe" --build --preset launcher -j 4 -- -k 0
+          & "$env:ProgramFiles\CMake\bin\cmake.exe" --build --preset launcher -j 4 -- -k 0 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\windows-launcher-build.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The compiler's own words, as annotations: the raw step log is the only other place they exist.
+      - name: Report build errors
+        if: failure()
+        shell: pwsh
+        run: |
+          $lines = @()
+          foreach ($f in @("$env:RUNNER_TEMP\windows-build.log", "$env:RUNNER_TEMP\windows-launcher-build.log")) {
+            if (Test-Path $f) { $lines += Get-Content $f | Where-Object { $_ -match 'error' } }
+          }
+          $lines | Select-Object -First 40 | ForEach-Object { Write-Output ("::error title=Build failed::" + (($_ -replace '%', '%25').Trim())) }
+          if ($lines.Count -eq 0) { Write-Output "::error title=Build failed::no compiler error lines found in the build logs" }
 
       - name: Test
         shell: pwsh

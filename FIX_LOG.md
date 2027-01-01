@@ -95,6 +95,24 @@ Every commit on `arena/aba32e6d-btelcon` is in this repository's history via the
 | 37 | [18b1443](https://github.com/BT-Studio-dev/deleted-wrong-/commit/18b144312f2a55530c884e162dd8674627a413a9) | 2027-01-01 | Fix launcher Show more, empty mod/shader results and stuck busy states | 11 files changed, 238 insertions(+), 57 deletions(-) | Imported ✓ |
 | 38 | [858f01f](https://github.com/BT-Studio-dev/deleted-wrong-/commit/858f01f03dcb5c96a79d9890e8e5ae9098f3bef6) | 2027-01-01 | Add 'arena/aba32e6d-btelcon' branch to workflow | 1 file changed, 1 insertion(+), 1 deletion(-) | Imported ✓ |
 
+## PR check results — deleted-wrong- PR #2 (checked 2027-01-01 from the owner's screenshots + GitHub API)
+
+PR #2 in `BT-Studio-dev/deleted-wrong-` ("Btelcon launcher fixes and Android workflow trigger", 37 commits) was **merged on 2027-01-01T15:33Z with red checks**. Every workflow failed at the **compile/build step**, on every platform:
+
+| Workflow (deleted-wrong- run) | Duration | Failed step |
+| --- | --- | --- |
+| Btelcon Android, push `53152251275` (arm64-v8a, armeabi-v7a, x86_64) | 7m40s | `Build` (Configure and all earlier steps passed) |
+| Btelcon Android, pull_request `53155717027` | 9m16s | `Build` (all 3 ABIs) |
+| Linux, pull_request `53155717056` | 11m21s | `Build the client` |
+| Windows, pull_request `53155717081` | 15m21s | `Build the client and the launcher` |
+| macOS, pull_request `53155717153` | 15m27s | `Build the client` |
+
+So the imported 26.4 port (`16d7969`) and/or launcher fix (`18b1443`) tree **does not compile as-is** — it was never green at the tip. The same code here in Btelcon fails the same way (runs `53162440148` / `53162450312` on this branch).
+
+Raw step logs could not be downloaded from this sandbox (the log host is outside its egress allowlist; check annotations only said "exit code 1"). To make the compiler errors readable through the API — and to keep them visible in the GitHub UI — the build steps in `android.yml`, `linux.yml`, `macos.yml` and `windows.yml` now `tee` the build log and a `Report build errors` step (`if: failure()`, same pattern as the existing packaging/verification reporters) publishes the `error:` lines as `::error::` annotations.
+
+Next: read those annotations, fix the compile errors they name, and re-run until Android + Linux are green. Entries below will record each fix.
+
 ## Re-checking this log later
 
 ```sh

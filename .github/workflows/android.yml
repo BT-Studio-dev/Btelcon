@@ -90,7 +90,27 @@ jobs:
             -DOPENSSL_CRYPTO_LIBRARY="$PWD/openssl-android/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$PWD/openssl-android/lib/libssl.a"
 
       - name: Build
-        run: cmake --build build --target falcon_client falcon_launcher -j 4 -- -k 0
+        run: |
+          set -o pipefail
+          cmake --build build --target falcon_client falcon_launcher -j 4 -- -k 0 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+
+      # The compiler's own words, as annotations: the raw step log is the only other place they exist.
+      - name: Report build errors
+        if: failure()
+        run: |
+          python3 - "$RUNNER_TEMP/android-build.log" <<'PY'
+          from pathlib import Path
+          import sys
+          lines = []
+          for name in sys.argv[1:]:
+              p = Path(name)
+              if p.exists():
+                  lines += [l for l in p.read_text(errors="replace").splitlines() if "error:" in l or "undefined reference" in l]
+          for line in lines[:40]:
+              print("::error title=Build failed::" + line.strip().replace("%", "%25")[:300])
+          if not lines:
+              print("::error title=Build failed::no compiler error lines found in the build log")
+          PY
 
       - name: Build the HTTPS check
         if: matrix.abi == 'x86_64'

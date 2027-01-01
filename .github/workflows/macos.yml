@@ -46,10 +46,32 @@ jobs:
         run: cmake --preset release -DCMAKE_PREFIX_PATH="$(brew --prefix openssl@3)" -DFALCON_BUILD_LAUNCHER=ON -DFALCON_STATIC_OPENSSL=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
 
       - name: Build the client
-        run: cmake --build --preset release -j 4 -- -k 0
+        run: |
+          set -o pipefail
+          cmake --build --preset release -j 4 -- -k 0 2>&1 | tee "$RUNNER_TEMP/macos-build.log"
 
       - name: Build the launcher (the client is embedded in it)
-        run: cmake --build --preset launcher -j 4 -- -k 0
+        run: |
+          set -o pipefail
+          cmake --build --preset launcher -j 4 -- -k 0 2>&1 | tee "$RUNNER_TEMP/macos-launcher-build.log"
+
+      # The compiler's own words, as annotations: the raw step log is the only other place they exist.
+      - name: Report build errors
+        if: failure()
+        run: |
+          python3 - "$RUNNER_TEMP/macos-build.log" "$RUNNER_TEMP/macos-launcher-build.log" <<'PY'
+          from pathlib import Path
+          import sys
+          lines = []
+          for name in sys.argv[1:]:
+              p = Path(name)
+              if p.exists():
+                  lines += [l for l in p.read_text(errors="replace").splitlines() if "error:" in l or "undefined reference" in l]
+          for line in lines[:40]:
+              print("::error title=Build failed::" + line.strip().replace("%", "%25")[:300])
+          if not lines:
+              print("::error title=Build failed::no compiler error lines found in the build logs")
+          PY
 
       - name: Test
         run: cmake --build --preset check -j 4
