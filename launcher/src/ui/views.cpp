@@ -396,30 +396,27 @@ struct Views {
         return with(std::move(n), std::move(mark), std::move(body));
     }
 
-    // ---- title bar: nothing but the window's buttons (the empty rest of it drags the window)
+    // ---- title bar: a drag strip with only the optional maximize action; minimize and close are host actions
     NodePtr titleBar(bool maximize) const {
         NodePtr bar = row("header.titlebar", 0, Align::Stretch);
         bar->height = 44;
         bar->shrink = 0;
         bar->justify = Justify::End;
         bar->background = kRail;
-        const auto windowButton = [&](const std::string& id, const char* glyph, const std::string& title, bool close) {
-            NodePtr b = column(close ? "button.win-btn.close" : "button.win-btn");
+        if (maximize) {
+            NodePtr b = column("button.win-btn");
             b->width = 48;
             b->shrink = 0;
             b->align = Align::Center;
             b->justify = Justify::Center;
-            const bool hot = over(id);
-            b->background = ui.fade(id, hot ? (close ? kBrand : kPanel2) : 0);
-            b->add(icon(glyph, 18, hot && close ? kWhite : kText));
-            send(*b, id, id);
+            const bool hot = over("maximize");
+            b->background = ui.fade("maximize", hot ? kPanel2 : 0);
+            b->add(icon(kSquare, 18, kText));
+            send(*b, "maximize", "maximize");
             b->focusable = false;
-            b->title = title;
-            return b;
-        };
-        bar->add(windowButton("minimize", kMinus, "Minimize", false));
-        if (maximize) bar->add(windowButton("maximize", kSquare, "Maximize", false));
-        bar->add(windowButton("close", kCross, "Close", true));
+            b->title = "Maximize";
+            bar->add(std::move(b));
+        }
         return bar;
     }
 
