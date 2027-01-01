@@ -111,7 +111,11 @@ So the imported 26.4 port (`16d7969`) and/or launcher fix (`18b1443`) tree **doe
 
 Raw step logs could not be downloaded from this sandbox (the log host is outside its egress allowlist; check annotations only said "exit code 1"). To make the compiler errors readable through the API — and to keep them visible in the GitHub UI — the build steps in `android.yml`, `linux.yml`, `macos.yml` and `windows.yml` now `tee` the build log and a `Report build errors` step (`if: failure()`, same pattern as the existing packaging/verification reporters) publishes the `error:` lines as `::error::` annotations.
 
-Next: read those annotations, fix the compile errors they name, and re-run until Android + Linux are green. Entries below will record each fix.
+### Fixes applied on this branch
+
+1. **Register the 26.4 port's new sources in CMake (root cause of the link failures).** Port `16d7969` added 30 new `.cpp` files (dialog/sign/command-edit/debug screens, `game_session_f3/signs/stands`, `game_commands_world/compute/dialog`, world `sign`/`flat_settings`/`vanilla_world`/`feature_coral`/`structure_{mansion,monument,piece,temples,fortress}`, `discord_presence`, the D3D9 SM3 shader-translation files and `shader_translation_stub`) plus 3 test files — but did not touch `CMakeLists.txt` at all, so none of them were ever compiled while ported code already called them. Compared against upstream `itarqos5/Falcon`'s `CMakeLists.txt` (the port's source) and mirrored its registration for exactly the files that exist in this tree: `falcon_core`/`falcon_base` source lists, the `WIN32 AND FALCON_HAS_D3D9` block (7 SM3 sources + glslang/SPIRV-Cross fetch and link + `tools/sm3` executables, with `shader_translation_stub.cpp` in the `else()` branch), `discord_presence.cpp` after `system_info.cpp`, and the 3 `test_logic_*` files in `tests/CMakeLists.txt`. Upstream files that were added upstream *after* the port point (`social_screen`, `saved_hotbars`, `lan_scanner`, `post_effect`, `game_session_creaking`, …) were **not** registered — they do not exist here.
+
+Next: read the build-error annotations from the runs above, fix any remaining compile errors they name (inside the ported files themselves), and re-run until Android + Linux are green.
 
 ## Re-checking this log later
 
