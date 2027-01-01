@@ -16,7 +16,7 @@ vercel deploy --prod --scope work-a277
   frame-rate comparison with vanilla, and the page says so. Desktop download names and sizes come from the Btelcon beta release (`REPO` is `BT-Studio-dev/Btelcon`); Windows and Android
   link to existing workflow artifact pages, whose ZIPs contain the executables/APKs, so a new build means checking those links here.
 - `src/App.tsx`: navigation, the measured strip, the page order, the footer and the reveal-on-scroll observer.
-- `src/MusicToggle.tsx`: an opt-in eight-minute (480 s) ambient piece synthesised in the browser with Web Audio — a slow modal chord progression, plucked notes and a little delay. No audio file, no autoplay; the nav button shows the time left and, while it plays, the 4K light wallpaper becomes a faint fixed backdrop in every theme.
+- `src/MusicToggle.tsx`: an opt-in eight-minute (480 s) ambient piece synthesised in the browser with Web Audio — a slow modal chord progression, plucked notes and a little delay. No audio file, no autoplay. The nav button shows the time left in the current cycle; a small panel offers "Keep loop" (on by default, so the next cycle is scheduled ahead of the crossfade and the 8 minutes never hard-stop) and a volume slider starting at 70%. While it plays, the 4K light wallpaper becomes a faint fixed backdrop in every theme.
 - `src/Hero.tsx`: the layered hero — the valley screenshot with pointer parallax, the game window over it, and the canvas of square flakes (off for
   `prefers-reduced-motion`).
 - `src/sections/`: one file per block. `ui.tsx` and `icons.tsx` hold the shared pieces (section heads, buttons, bars, line icons).

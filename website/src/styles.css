@@ -321,11 +321,12 @@ details summary::-webkit-details-marker {
   color: var(--red);
 }
 
-/* Opt-in music: the 4K light wallpaper becomes a faint, fixed backdrop in every theme while the 8 minutes play. */
+/* Opt-in music: the 4K light wallpaper becomes a faint, fixed backdrop in every theme while it plays.
+   Content sits one layer above it, so the picture never hides the text. */
 .music-cover {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   background: url('/wallpaper-light-4k.jpg') center / cover no-repeat;
   opacity: 0.18;
   pointer-events: none;
@@ -333,6 +334,75 @@ details summary::-webkit-details-marker {
 
 :root[data-theme='light'] .music-cover {
   opacity: 0.12;
+}
+
+main,
+.footer {
+  position: relative;
+  z-index: 1;
+}
+
+/* A small flat panel for the loop and volume controls, shown only while the music plays. */
+.music-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 210px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.music-panel-title {
+  color: var(--text);
+}
+
+.loop-toggle {
+  padding: 6px 8px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.loop-toggle:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.loop-toggle[aria-pressed='true'] {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.music-volume-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.music-volume-label .mono {
+  min-width: 34px;
+  text-align: right;
+  color: var(--text);
+}
+
+.music-volume {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--red);
+  cursor: pointer;
 }
 
 .nav-gh {
@@ -1203,6 +1273,23 @@ details summary::-webkit-details-marker {
     width: 36px;
     padding: 0;
     justify-content: center;
+  }
+
+  .music-panel {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    border-width: 1px 0 0;
+  }
+
+  .music-volume-label {
+    flex: 1;
+    min-width: 140px;
   }
 
   .footer-grid {
