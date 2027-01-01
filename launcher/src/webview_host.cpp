@@ -188,7 +188,7 @@ bool WebHost::create() {
                                  [this](const std::string& message) { return callbacks_.onMessage ? callbacks_.onMessage(message) : std::string(); }, options_.frozen);
     if (!native_) {
         logLine("the window's drawing libraries could not start");
-        MessageBoxW(hwnd_, L"Falcon Launcher could not draw its window. The log in %LOCALAPPDATA%\\Falcon\\logs says why.", L"Falcon Launcher", MB_ICONERROR);
+        MessageBoxW(hwnd_, L"Btelcon New Launcher could not draw its window. The log in %LOCALAPPDATA%\\Falcon\\logs says why.", L"Btelcon New Launcher", MB_ICONERROR);
         return false;
     }
     loaded_ = true;
@@ -214,7 +214,7 @@ bool WebHost::startWebView(std::function<void()> whenReady) {
     const auto createEnvironment = impl_->loader != nullptr ? reinterpret_cast<CreateEnvironmentFn>(reinterpret_cast<void*>(GetProcAddress(impl_->loader, "CreateCoreWebView2EnvironmentWithOptions"))) : nullptr;
     if (createEnvironment == nullptr) {
         logLine("cannot load the WebView2 loader from " + narrow(dll.wstring()));
-        MessageBoxW(hwnd_, L"The web view could not be loaded (WebView2Loader.dll).", L"Falcon Launcher", MB_ICONERROR);
+        MessageBoxW(hwnd_, L"The web view could not be loaded (WebView2Loader.dll).", L"Btelcon New Launcher", MB_ICONERROR);
         return false;
     }
 
@@ -236,7 +236,7 @@ bool WebHost::startWebView(std::function<void()> whenReady) {
         [this, whenReady](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
             if (FAILED(result) || environment == nullptr) {
                 logLine("the WebView2 environment could not be created: " + std::to_string(static_cast<unsigned long>(result)));
-                MessageBoxW(hwnd_, L"The Microsoft Edge WebView2 runtime could not be started.", L"Falcon Launcher", MB_ICONERROR);
+                MessageBoxW(hwnd_, L"The Microsoft Edge WebView2 runtime could not be started.", L"Btelcon New Launcher", MB_ICONERROR);
                 PostMessageW(hwnd_, WM_CLOSE, 0, 0);
                 return S_OK;
             }
@@ -248,7 +248,7 @@ bool WebHost::startWebView(std::function<void()> whenReady) {
     const HRESULT started = createEnvironment(nullptr, profile.c_str(), envOptions.get(), onEnvironment.get());
     if (FAILED(started)) {
         logLine("CreateCoreWebView2EnvironmentWithOptions failed: " + std::to_string(static_cast<unsigned long>(started)));
-        MessageBoxW(hwnd_, L"The Microsoft Edge WebView2 runtime is not available.", L"Falcon Launcher", MB_ICONERROR);
+        MessageBoxW(hwnd_, L"The Microsoft Edge WebView2 runtime is not available.", L"Btelcon New Launcher", MB_ICONERROR);
         return false;
     }
     return true;

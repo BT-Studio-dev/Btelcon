@@ -1,4 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="120 60 560 680"><g shape-rendering="crispEdges">
-<path fill="#8f0a13" d="M120 100h160v640h-160z"/><path fill="#8f0a13" d="M280 100h80v80h-80z"/><path fill="#8f0a13" d="M360 100h80v80h-80z"/><path fill="#8f0a13" d="M440 100h80v80h-80z"/><path fill="#780811" d="M520 100h80v80h-80z"/><path fill="#60060d" d="M600 100h80v80h-80z"/><path fill="#8f0a13" d="M280 180h80v80h-80z"/><path fill="#8f0a13" d="M360 180h80v80h-80z"/><path fill="#780811" d="M440 180h80v80h-80z"/><path fill="#60060d" d="M520 180h80v80h-80z"/><path fill="#8f0a13" d="M280 380h80v80h-80z"/><path fill="#780811" d="M360 380h80v80h-80z"/><path fill="#60060d" d="M440 380h80v80h-80z"/><path fill="#780811" d="M280 460h80v80h-80z"/><path fill="#60060d" d="M360 460h80v80h-80z"/>
-<path fill="#E8111F" d="M120 60h160v640h-160z"/><path fill="#E8111F" d="M280 60h80v80h-80z"/><path fill="#E8111F" d="M360 60h80v80h-80z"/><path fill="#E8111F" d="M440 60h80v80h-80z"/><path fill="#C20E1C" d="M520 60h80v80h-80z"/><path fill="#9C0B16" d="M600 60h80v80h-80z"/><path fill="#E8111F" d="M280 140h80v80h-80z"/><path fill="#E8111F" d="M360 140h80v80h-80z"/><path fill="#C20E1C" d="M440 140h80v80h-80z"/><path fill="#9C0B16" d="M520 140h80v80h-80z"/><path fill="#E8111F" d="M280 340h80v80h-80z"/><path fill="#C20E1C" d="M360 340h80v80h-80z"/><path fill="#9C0B16" d="M440 340h80v80h-80z"/><path fill="#C20E1C" d="M280 420h80v80h-80z"/><path fill="#9C0B16" d="M360 420h80v80h-80z"/>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" shape-rendering="crispEdges">
+  <!-- Btelcon New's launcher mark: a blocky B with the original crimson pixel shading. -->
+  <path fill="#8f0a13" d="M80 120h120v480H80z"/>
+  <path fill="#8f0a13" d="M200 120h320v80H200zM200 360h320v80H200zM200 520h320v80H200z"/>
+  <path fill="#8f0a13" d="M440 200h80v160h-80zM440 440h80v80h-80z"/>
+  <path fill="#60060d" d="M480 200h40v160h-40zM480 440h40v80h-40z"/>
+  <path fill="#E8111F" d="M80 80h120v480H80z"/>
+  <path fill="#E8111F" d="M200 80h320v80H200zM200 320h320v80H200zM200 480h320v80H200z"/>
+  <path fill="#C20E1C" d="M440 160h80v160h-80zM440 400h80v80h-80z"/>
+  <path fill="#9C0B16" d="M480 160h40v160h-40zM480 400h40v80h-40z"/>
+</svg>

@@ -73,14 +73,14 @@ function JavaModNotice() {
       <div className="admonition-body">
         <div className="admonition-title">Java JAR downloads are allowed</div>
         <p>
-          Modrinth results, including <strong>Sodium</strong>, <strong>Lithium</strong>, <strong>Iris</strong> and <strong>FerriteCore</strong>, can be downloaded and saved. Falcon’s JVM runs supported Fabric and Quilt start-up code; optimization mods that replace its renderer or chunk code are listed but not started.
+          Modrinth results, including <strong>Sodium</strong>, <strong>Lithium</strong>, <strong>Iris</strong> and <strong>FerriteCore</strong>, can be downloaded and saved. Btelcon New’s JVM runs supported Fabric and Quilt start-up code; optimization mods that replace its renderer or chunk code are listed but not started.
         </p>
       </div>
     </div>
   );
 }
 
-/** The Mods page: search Modrinth for mods of this game version and install their .jar into Falcon's mods folder. */
+/** The Mods page: search Modrinth for mods of this game version and install their .jar into Btelcon New's mods folder. */
 export function ModsPage({ state }: { state: LauncherState }) {
   const [text, setText] = useState('');
   const [loader, setLoader] = useState('');
@@ -130,7 +130,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
       <header className="page-head">
         <div>
           <h1>Mods</h1>
-          <p>Browse Modrinth for mods of Minecraft {state.mods.gameVersion} and install them into Falcon&rsquo;s mods folder.</p>
+          <p>Browse Modrinth for mods of Minecraft {state.mods.gameVersion} and install them into Btelcon New&rsquo;s mods folder.</p>
         </div>
         <div className="page-head-actions">
           <button className="btn on-crimson" onClick={() => void call('openFolder', { which: 'mods' })}>

@@ -235,7 +235,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             quit();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Btelcon").setMessage(error).setCancelable(false).setPositiveButton("OK", (dialog, which) -> quit()).show();
+        new AlertDialog.Builder(this).setTitle("Btelcon New").setMessage(error).setCancelable(false).setPositiveButton("OK", (dialog, which) -> quit()).show();
     }
 
     // The native side keeps state for the life of a process: the next game gets a new one.
@@ -374,7 +374,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     void setClipboard(byte[] text) {
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        clipboard.setPrimaryClip(ClipData.newPlainText("Btelcon", new String(text, StandardCharsets.UTF_8)));
+        clipboard.setPrimaryClip(ClipData.newPlainText("Btelcon New", new String(text, StandardCharsets.UTF_8)));
     }
 
     byte[] getClipboard() {

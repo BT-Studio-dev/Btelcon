@@ -242,8 +242,9 @@ bool sameLauncherPath(const fs::path& a, const fs::path& b) {
 std::vector<fs::path> staleLauncherShortcuts(const std::vector<LauncherShortcut>& shortcuts, const fs::path& canonical) {
     std::vector<fs::path> stale;
     for (const LauncherShortcut& shortcut : shortcuts) {
-        if (lowerCase(narrow(shortcut.link.filename().wstring())) != "falcon launcher.lnk") continue;  // (another program's)
-        if (sameLauncherPath(shortcut.target, canonical)) continue;                                    // (the one entry)
+        const std::string name = lowerCase(narrow(shortcut.link.filename().wstring()));
+        if (name != "btelcon new launcher.lnk" && name != "falcon launcher.lnk") continue;  // (another program's)
+        if (sameLauncherPath(shortcut.target, canonical)) continue;                          // (the one entry)
         stale.push_back(shortcut.link);
     }
     return stale;

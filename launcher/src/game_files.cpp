@@ -115,7 +115,7 @@ std::optional<fs::path> GameFiles::findOtherGameData(const std::string& version)
     return found.front();
 }
 
-// Falcon's data tables: one zip from Falcon's own release. It is downloaded whole, checked against the SHA-256 the launcher carries, and only then are the files in it (a fixed
+// Btelcon New's data tables: one zip from Falcon's own release. It is downloaded whole, checked against the SHA-256 the launcher carries, and only then are the files in it (a fixed
 // list of names, nothing else) written, each beside its final place first and then moved there, so that an interruption never leaves half a table.
 Result<bool> GameFiles::installTables(const std::string& version, const ProgressFn& progress, const std::atomic<bool>& cancel) {
     using R = Result<bool>;
@@ -124,7 +124,7 @@ Result<bool> GameFiles::installTables(const std::string& version, const Progress
     std::error_code ec;
     fs::create_directories(dir, ec);
     if (ec) return R::fail("disk", "Cannot create " + narrow(dir.wstring()) + ".");
-    if (tables_.url.rfind("https://", 0) != 0 || tables_.sha256.size() != 64) return R::fail("no_tables", "This launcher has no address for Falcon's data tables.");
+    if (tables_.url.rfind("https://", 0) != 0 || tables_.sha256.size() != 64) return R::fail("no_tables", "This launcher has no address for Btelcon New's data tables.");
     // Every table is built from one game version's registries, and the versions' block and item ids differ, so the zip carries the version in its name (falcon-data-26.3.zip):
     // a set the address does not name for this version would be read as if it were, so it is refused rather than installed.
     if (!tablesNamedFor(version)) {
@@ -134,16 +134,16 @@ Result<bool> GameFiles::installTables(const std::string& version, const Progress
     }
     const fs::path zipFile = dir / "data-tables.zip";
     if (sha256FileHex(zipFile) != tables_.sha256) {
-        throttle.report({"tables", "Downloading Falcon's data tables", 0, tables_.size}, true);
+        throttle.report({"tables", "Downloading Btelcon New's data tables", 0, tables_.size}, true);
         HttpResponse r;
         for (int attempt = 0; attempt < kAttempts; ++attempt) {
             r = http_.download(
-                tables_.url, zipFile, [&](std::uint64_t done, std::uint64_t total) { throttle.report({"tables", "Downloading Falcon's data tables", done, total ? total : tables_.size}); }, &cancel);
+                tables_.url, zipFile, [&](std::uint64_t done, std::uint64_t total) { throttle.report({"tables", "Downloading Btelcon New's data tables", done, total ? total : tables_.size}); }, &cancel);
             if (r.ok() || cancel.load()) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(400 * (attempt + 1)));
         }
         if (cancel.load()) return R::fail("cancelled", "Cancelled.");
-        if (!r.ok()) return R::fail(r.status == 0 ? "network" : "service", "Falcon's data tables could not be downloaded: " + (r.error.empty() ? "status " + std::to_string(r.status) : r.error) + ".");
+        if (!r.ok()) return R::fail(r.status == 0 ? "network" : "service", "Btelcon New's data tables could not be downloaded: " + (r.error.empty() ? "status " + std::to_string(r.status) : r.error) + ".");
         if (sha256FileHex(zipFile) != tables_.sha256) {
             fs::remove(zipFile, ec);
             return R::fail("corrupt", "The downloaded data tables did not match their checksum. Try again.");
@@ -157,7 +157,7 @@ Result<bool> GameFiles::installTables(const std::string& version, const Progress
             return R::fail("corrupt", "The downloaded data tables could not be opened.");
         }
         for (const std::string& name : dataTableFiles()) {
-            throttle.report({"tables", "Unpacking Falcon's data tables", files.size(), dataTableFiles().size()});
+            throttle.report({"tables", "Unpacking Btelcon New's data tables", files.size(), dataTableFiles().size()});
             const auto bytes = zip->read(name);
             if (!bytes) return R::fail("corrupt", "The data tables download is missing " + name + ".");
             files.emplace_back(name, *bytes);
@@ -181,7 +181,7 @@ Result<bool> GameFiles::installTables(const std::string& version, const Progress
     }
     writeFileAtomic(dir / "tables.json", json{{"sha256", tables_.sha256}, {"files", files.size()}}.dump());
     fs::remove(zipFile, ec);
-    throttle.report({"tables", "Falcon's data tables are ready", 1, 1}, true);
+    throttle.report({"tables", "Btelcon New's data tables are ready", 1, 1}, true);
     return R::success(true);
 }
 
@@ -409,7 +409,7 @@ Result<bool> GameFiles::install(const std::string& version, const ProgressFn& pr
     if (failures.load() > 0) return R::fail("network", std::to_string(failures.load()) + " sound or language files could not be downloaded (" + firstError + "). Try again.");
     throttle.report({"assets", "Downloading sounds and languages", totalBytes, totalBytes}, true);
 
-    // ---- Falcon's data tables ----
+    // ---- Btelcon New's data tables ----
     // (Only the version the launcher carries tables for gets them: a 26.4 install with 26.3 tables beside it would read 26.3
     // block and item ids as 26.4's. Without the tables of this version its game files still finish, and the launch reads
     // another installed version's complete data folder instead.)

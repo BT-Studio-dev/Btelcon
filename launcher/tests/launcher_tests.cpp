@@ -874,7 +874,7 @@ void test_game_running_messages() {
     CHECK(parse(app.handleMessage(message(1, true)))["ok"].get<bool>());
     json state = parse(app.stateJson());
     CHECK(state["game"]["status"] == "running" && state["game"]["phase"] == "running");
-    CHECK(state["game"]["label"] == "Falcon is running" && state["game"]["done"] == 0 && state["game"]["total"] == 0);
+    CHECK(state["game"]["label"] == "Btelcon New is running" && state["game"]["done"] == 0 && state["game"]["total"] == 0);
     CHECK(parse(app.handleMessage(message(2, false)))["ok"].get<bool>());
     state = parse(app.stateJson());
     CHECK(state["game"]["status"] != "running" && state["game"]["status"] != "working");
@@ -1934,11 +1934,11 @@ void test_launcher_update() {
         CHECK(readFile(dir / "FalconLauncher.exe.old", text) && text == "new launcher");
     }
 
-    // Which "Falcon Launcher" shortcut is stale: every one that does not point at the installed copy, and nothing else.
+    // Which current or legacy launcher shortcut is stale: every one that does not point at the installed copy, and nothing else.
     {
         const fs::path installed = fs::path("/home/player/.local/share/Falcon") / "FalconLauncher.exe";
         const fs::path desktop = fs::path("/home/player/Desktop") / "Falcon Launcher.lnk";
-        const fs::path startMenu = fs::path("/home/player/.local/share/applications") / "Falcon Launcher.lnk";
+        const fs::path startMenu = fs::path("/home/player/.local/share/applications") / "Btelcon New Launcher.lnk";
         const std::vector<LauncherShortcut> found = {
             {desktop, fs::path("/home/player/Downloads") / "FalconLauncher.exe"},  // (the copy that was started from Downloads)
             {startMenu, installed},                                                // (the one entry: kept)

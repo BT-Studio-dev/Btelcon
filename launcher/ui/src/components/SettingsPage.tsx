@@ -42,15 +42,15 @@ export function SettingsPage({ state }: { state: LauncherState }) {
       <section className="card">
         <h2>General</h2>
         {state.app.platform !== 'macos' && state.app.platform !== 'android' && (
-          <Row title="Update Falcon automatically" description={state.app.platform === 'linux'
+          <Row title="Update Btelcon New automatically" description={state.app.platform === 'linux'
             ? 'Check GitHub at startup. The portable FalconLauncher-linux-x86_64 uses the verified update on its next launch.'
             : 'Check GitHub at startup and install verified updates for the launcher and bundled client.'}>
-            <Switch label="Update Falcon automatically" checked={state.settings.autoUpdate} onChange={(value) => void call('setSetting', { key: 'autoUpdate', value })} />
+            <Switch label="Update Btelcon New automatically" checked={state.settings.autoUpdate} onChange={(value) => void call('setSetting', { key: 'autoUpdate', value })} />
           </Row>
         )}
         {state.app.platform !== 'android' && (
-          <Row title="Keep the launcher open while Falcon runs" description="Otherwise the launcher minimises when the game starts and comes back when you close it.">
-            <Switch label="Keep the launcher open while Falcon runs" checked={state.settings.keepOpen} onChange={(value) => void call('setSetting', { key: 'keepOpen', value })} />
+          <Row title="Keep the launcher open while Btelcon New runs" description="Otherwise the launcher minimises when the game starts and comes back when you close it.">
+            <Switch label="Keep the launcher open while Btelcon New runs" checked={state.settings.keepOpen} onChange={(value) => void call('setSetting', { key: 'keepOpen', value })} />
           </Row>
         )}
         <Row title="Dark theme" description="Use dark surfaces in the launcher and on Android.">
@@ -103,7 +103,7 @@ export function SettingsPage({ state }: { state: LauncherState }) {
 
       <section className="card">
         <h2>About</h2>
-        <Row title="Falcon Launcher" description={`Version ${state.app.version}${state.app.mock ? ' · demo mode' : ''}`}>
+        <Row title="Btelcon New Launcher" description={`Version ${state.app.version}${state.app.mock ? ' · demo mode' : ''}`}>
           <span className="muted">Minecraft {state.app.gameVersion}</span>
         </Row>
       </section>

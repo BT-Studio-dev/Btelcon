@@ -219,7 +219,7 @@ public final class LauncherActivity extends Activity {
         }
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
-        manager.createNotificationChannel(new NotificationChannel(DOWNLOAD_CHANNEL, "Btelcon downloads", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel(DOWNLOAD_CHANNEL, "Btelcon New downloads", NotificationManager.IMPORTANCE_LOW));
         Intent open = new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openIntent = PendingIntent.getActivity(this, 1, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -231,7 +231,7 @@ public final class LauncherActivity extends Activity {
         int progress = indeterminate ? 0 : (int) Math.min(100, downloadDone * 100.0 / downloadTotal);
         Notification notification = new Notification.Builder(this, DOWNLOAD_CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Btelcon download")
+                .setContentTitle("Btelcon New download")
                 .setContentText(downloadLabel)
                 .setStyle(new Notification.BigTextStyle().bigText(downloadLabel))
                 .setProgress(100, progress, indeterminate)

@@ -39,7 +39,7 @@ function stateFor(name: string): LauncherState {
       s.setup.steps = [
         { id: 'runtime', label: 'Checking the web runtime', status: 'done', detail: 'Microsoft Edge WebView2 is installed' },
         { id: 'folders', label: "Creating the launcher's folders", status: 'done', detail: 'C:\\Users\\you\\AppData\\Local\\Falcon' },
-        { id: 'client', label: 'Installing the Falcon client', status: 'active', detail: '' },
+        { id: 'client', label: 'Installing the Btelcon New client', status: 'active', detail: '' },
         { id: 'shortcut', label: 'Adding a Start menu shortcut', status: 'pending', detail: '' },
         { id: 'finish', label: 'Finishing up', status: 'pending', detail: '' },
       ];
@@ -73,7 +73,7 @@ function stateFor(name: string): LauncherState {
       s.game = { ...s.game, status: 'working', phase: 'assets', label: 'Downloading sounds and languages', done: 151_000_000, total: 360_000_000 };
       break;
     case 'running':
-      s.game = { ...s.game, status: 'running', label: 'Falcon is running' };
+      s.game = { ...s.game, status: 'running', label: 'Btelcon New is running' };
       break;
     default:
       break;

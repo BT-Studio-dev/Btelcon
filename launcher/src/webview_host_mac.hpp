@@ -11,7 +11,7 @@
 namespace launcher {
 
 struct WebHostOptions {
-    std::wstring title = L"Falcon Launcher";
+    std::wstring title = L"Btelcon New Launcher";
     int clientWidth = 1100;
     int clientHeight = 700;
     bool devtools = false;    // the page's context menu -> Inspect Element

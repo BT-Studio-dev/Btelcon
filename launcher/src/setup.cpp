@@ -158,7 +158,7 @@ fs::path knownFolder(const KNOWNFOLDERID& id, int older) {
     return SUCCEEDED(SHGetFolderPathW(nullptr, older, nullptr, 0, path)) ? fs::path(path) : fs::path();
 }
 
-// Where a "Falcon Launcher" shortcut can be: the two Start menus (and a folder of its own in them, as some installers
+// Where a launcher shortcut can be: the two Start menus (and a folder of its own in them, as some installers
 // make), the user's desktop and the public one. Nothing else is looked at.
 std::vector<fs::path> shortcutFolders() {
     std::vector<fs::path> folders;
@@ -254,7 +254,7 @@ bool writeShortcut(const fs::path& link, const fs::path& exe) {
     IShellLinkW* shell = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(&shell)))) {
         shell->SetPath(exe.c_str());
-        shell->SetDescription(L"Falcon Launcher");
+        shell->SetDescription(L"Btelcon New Launcher");
         shell->SetIconLocation(exe.c_str(), 0);
         shell->SetWorkingDirectory(exe.parent_path().c_str());
         IPersistFile* file = nullptr;
@@ -275,13 +275,22 @@ bool ensureStartMenuShortcut(const fs::path& exe) {
     if (exe.empty() || !fs::is_regular_file(exe, ec)) return false;  // (nothing to point at)
     const fs::path programs = knownFolder(FOLDERID_Programs, CSIDL_PROGRAMS);
     if (programs.empty()) return false;
-    const fs::path link = programs / L"Falcon Launcher.lnk";
-    // The Start menu entry is written once. An existing one is left alone: loading and saving shell links goes through
-    // shell extensions and COM, which can block a start for good on a busy shell.
+    const fs::path link = programs / L"Btelcon New Launcher.lnk";
+    const std::vector<fs::path> folders = shortcutFolders();
+    // Replace the old visible name as well. The executable and its data folder keep their technical names.
+    for (const fs::path& folder : folders) {
+        const fs::path legacy = folder / L"Falcon Launcher.lnk";
+        std::error_code removeError;
+        if (fs::is_regular_file(legacy, removeError) && !shortcutTarget(legacy).empty()) {
+            fs::remove(legacy, removeError);
+        }
+    }
+    // An existing entry with the new name is left alone: loading and saving shell links goes through shell extensions
+    // and COM, which can block a start for good on a busy shell.
     if (fs::is_regular_file(link, ec)) return true;
     std::vector<LauncherShortcut> found;
-    for (const fs::path& folder : shortcutFolders()) {
-        const fs::path other = folder / L"Falcon Launcher.lnk";
+    for (const fs::path& folder : folders) {
+        const fs::path other = folder / L"Btelcon New Launcher.lnk";
         if (fs::is_regular_file(other, ec)) found.push_back({other, shortcutTarget(other)});
     }
     for (const fs::path& stale : staleLauncherShortcuts(found, exe)) {
@@ -462,7 +471,7 @@ Result<bool> installWebView2Runtime(HttpClient&) { return Result<bool>::fail("un
 
 #else
 
-// An entry in the application menu (a .desktop file in the user's own folder, with the icon next to it): "Falcon Launcher", for the program that is running.
+// An entry in the application menu (a .desktop file in the user's own folder, with the icon next to it): "Btelcon New Launcher", for the program that is running.
 bool createStartMenuShortcut() {    char self[PATH_MAX] = {};
     const ssize_t length = readlink("/proc/self/exe", self, sizeof(self) - 1);
     if (length <= 0) return false;
@@ -477,8 +486,8 @@ bool createStartMenuShortcut() {    char self[PATH_MAX] = {};
     const std::string entry =
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=Falcon Launcher\n"
-        "Comment=Launcher for Falcon, a Minecraft: Java Edition client written in C++\n"
+        "Name=Btelcon New Launcher\n"
+        "Comment=Launcher for Btelcon New, a Minecraft: Java Edition client written in C++\n"
         "Exec=\"" + exec + "\"\n"
         "Icon=falcon-launcher\n"
         "Terminal=false\n"

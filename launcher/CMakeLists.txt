@@ -1,4 +1,4 @@
-# Falcon Launcher: a native app (C++20). On Windows it draws its own interface (src/ui/); on Linux and a Mac the interface is a React app shown by the
+# Btelcon New Launcher: a native app (C++20). On Windows it draws its own interface (src/ui/); on Linux and a Mac the interface is a React app shown by the
 # system's web view (WebKitGTK, WKWebView). Windows uses its WebView2 only for Microsoft's sign-in page.
 #
 #   cmake --build --preset launcher        builds dist-launcher/FalconLauncher(.exe) (and the client, and off Windows the UI, it embeds)
@@ -154,6 +154,17 @@ endif()
 set(FALCON_LAUNCHER_DIST "${CMAKE_SOURCE_DIR}/dist-launcher" CACHE PATH "Where the finished launcher is placed")
 
 if(WIN32)
+    # The launcher has its own Btelcon New mark. Keep the game client's Falcon icon unchanged.
+    set(FALCON_LAUNCHER_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/assets/btelcon_icon.png")
+    set(FALCON_LAUNCHER_ICO "${CMAKE_CURRENT_BINARY_DIR}/btelcon_launcher_icon.ico")
+    add_custom_command(
+        OUTPUT "${FALCON_LAUNCHER_ICO}"
+        COMMAND falcon_make_ico "${FALCON_LAUNCHER_ICO}" "${FALCON_LAUNCHER_ICON_PNG}"
+        DEPENDS falcon_make_ico "${FALCON_LAUNCHER_ICON_PNG}"
+        COMMENT "Building the Btelcon New launcher icon"
+        VERBATIM)
+    add_custom_target(falcon_launcher_icon DEPENDS "${FALCON_LAUNCHER_ICO}")
+
     # -----------------------------------------------------------------------
     # The executable. Its resources: the drawing libraries, the game client (always bundled, extracted by the first-run setup) and the WebView2 loader.
     # -----------------------------------------------------------------------
@@ -166,7 +177,7 @@ FALCON_SKIA RCDATA \"${CMAKE_CURRENT_BINARY_DIR}/libSkiaSharp.dll.zip\"")
         set(LAUNCHER_X64_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/libSkiaSharp.dll.zip;${CMAKE_CURRENT_BINARY_DIR}/api-ms-win-core-synch-l1-2-0.dll")
     endif()
     file(GENERATE OUTPUT "${LAUNCHER_RC}" CONTENT
-"1 ICON \"${FALCON_ICO}\"
+"1 ICON \"${FALCON_LAUNCHER_ICO}\"
 1 24 \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher.manifest\"
 FALCON_CLIENT RCDATA \"$<TARGET_FILE:falcon_client_licensed>\"
 WEBVIEW2_LOADER RCDATA \"${WV2_LOADER}\"
@@ -183,13 +194,13 @@ PRODUCTVERSION ${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSI
     {
         BLOCK \"040904B0\"
         {
-            VALUE \"FileDescription\", \"Falcon Launcher\"
-            VALUE \"ProductName\", \"Falcon Launcher\"
+            VALUE \"FileDescription\", \"Btelcon New Launcher\"
+            VALUE \"ProductName\", \"Btelcon New Launcher\"
             VALUE \"InternalName\", \"FalconLauncher\"
             VALUE \"OriginalFilename\", \"FalconLauncher.exe\"
             VALUE \"FileVersion\", \"${PROJECT_VERSION}\"
             VALUE \"ProductVersion\", \"${PROJECT_VERSION}\"
-            VALUE \"CompanyName\", \"Falcon project\"
+            VALUE \"CompanyName\", \"Btelcon New project\"
             VALUE \"LegalCopyright\", \"Copyright (c) 2026 Literal and Falcon contributors. Falcon License.\"
             VALUE \"Comments\", \"https://github.com/itarqos5/Falcon\"
         }
@@ -201,10 +212,10 @@ PRODUCTVERSION ${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSI
 }
 ")
     set_source_files_properties("${LAUNCHER_RC}" PROPERTIES GENERATED TRUE
-        OBJECT_DEPENDS "${LAUNCHER_X64_DEPENDS};${CMAKE_CURRENT_BINARY_DIR}/libHarfBuzzSharp.dll.zip;${CMAKE_BINARY_DIR}/licensed/Falcon.exe;${WV2_LOADER};${FALCON_ICO};${CMAKE_CURRENT_BINARY_DIR}/fxkrnl32.dll;${CMAKE_CURRENT_BINARY_DIR}/libSkiaSharp-xp.dll.zip")
+        OBJECT_DEPENDS "${LAUNCHER_X64_DEPENDS};${CMAKE_CURRENT_BINARY_DIR}/libHarfBuzzSharp.dll.zip;${CMAKE_BINARY_DIR}/licensed/Falcon.exe;${WV2_LOADER};${FALCON_LAUNCHER_ICO};${CMAKE_CURRENT_BINARY_DIR}/fxkrnl32.dll;${CMAKE_CURRENT_BINARY_DIR}/libSkiaSharp-xp.dll.zip")
     # (Its own target so windres gets no -I flags, as with the game's resource file.)
     add_library(falcon_launcher_rc OBJECT EXCLUDE_FROM_ALL "${LAUNCHER_RC}")
-    add_dependencies(falcon_launcher_rc falcon_client_licensed falcon_icon)
+    add_dependencies(falcon_launcher_rc falcon_client_licensed falcon_launcher_icon)
 
     # Windows 7: the two functions of Windows 8 that the drawing library imports (src/compat/synch_shim.c).
     add_library(falcon_synch_shim SHARED EXCLUDE_FROM_ALL src/compat/synch_shim.c)
@@ -318,11 +329,11 @@ _falcon_ui_end:
 .globl _falcon_icon_start
 .globl _falcon_icon_end
 _falcon_icon_start:
-.incbin \"${CMAKE_SOURCE_DIR}/resources/falcon_icon.png\"
+.incbin \"${CMAKE_SOURCE_DIR}/launcher/assets/btelcon_icon.png\"
 _falcon_icon_end:
 ")
     set_source_files_properties("${LAUNCHER_ASM}" PROPERTIES GENERATED TRUE
-        OBJECT_DEPENDS "${UI_DIST}/index.html;${CMAKE_BINARY_DIR}/licensed/Falcon;${CMAKE_SOURCE_DIR}/resources/falcon_icon.png")
+        OBJECT_DEPENDS "${UI_DIST}/index.html;${CMAKE_BINARY_DIR}/licensed/Falcon;${CMAKE_SOURCE_DIR}/launcher/assets/btelcon_icon.png")
     add_library(falcon_launcher_embedded OBJECT EXCLUDE_FROM_ALL "${LAUNCHER_ASM}")
     add_dependencies(falcon_launcher_embedded falcon_launcher_ui falcon_client_licensed)
 
@@ -337,7 +348,7 @@ _falcon_icon_end:
         OUTPUT_NAME "FalconLauncher"
         OBJCXX_STANDARD 20
         OBJCXX_STANDARD_REQUIRED ON
-        MACOSX_BUNDLE_BUNDLE_NAME "Falcon Launcher"
+        MACOSX_BUNDLE_BUNDLE_NAME "Btelcon New Launcher"
         MACOSX_BUNDLE_GUI_IDENTIFIER "xyz.literaluu.falcon.launcher"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
@@ -379,12 +390,12 @@ falcon_ui_end:
 .global falcon_icon_start
 .global falcon_icon_end
 falcon_icon_start:
-.incbin \"${CMAKE_SOURCE_DIR}/resources/falcon_icon.png\"
+.incbin \"${CMAKE_SOURCE_DIR}/launcher/assets/btelcon_icon.png\"
 falcon_icon_end:
 .section .note.GNU-stack,\"\",@progbits
 ")
     set_source_files_properties("${LAUNCHER_ASM}" PROPERTIES GENERATED TRUE
-        OBJECT_DEPENDS "${UI_DIST}/index.html;${CMAKE_BINARY_DIR}/licensed/Falcon;${CMAKE_SOURCE_DIR}/resources/falcon_icon.png")
+        OBJECT_DEPENDS "${UI_DIST}/index.html;${CMAKE_BINARY_DIR}/licensed/Falcon;${CMAKE_SOURCE_DIR}/launcher/assets/btelcon_icon.png")
     add_library(falcon_launcher_embedded OBJECT EXCLUDE_FROM_ALL "${LAUNCHER_ASM}")
     add_dependencies(falcon_launcher_embedded falcon_launcher_ui falcon_client_licensed)
 

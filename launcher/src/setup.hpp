@@ -37,12 +37,12 @@ struct FileSignature {
 // contents: it reports Unsigned and leaves the decision to the caller.
 [[nodiscard]] FileSignature verifyFileSignature(const std::filesystem::path& file, std::string_view expectedPublisher = {});
 
-// A "Falcon Launcher" shortcut in the Start menu (to the exe that is running).
+// A "Btelcon New Launcher" shortcut in the Start menu (to the exe that is running).
 bool createStartMenuShortcut();
 
-// The one entry the launcher has: a "Falcon Launcher" shortcut in the Start menu that points at `exe`, and the removal of
+// The one entry the launcher has: a "Btelcon New Launcher" shortcut in the Start menu that points at `exe`, and the removal of
 // every other shortcut of that name that points at another copy (the one an earlier start from Downloads made, say), so
-// Windows shows the launcher once. Windows only in practice: elsewhere it is createStartMenuShortcut().
+// Windows shows the launcher once. The legacy "Falcon Launcher" name is migrated too. Windows only in practice: elsewhere it is createStartMenuShortcut().
 bool ensureStartMenuShortcut(const std::filesystem::path& exe);
 
 // The Microsoft Edge WebView2 runtime: what shows the UI. Windows 11 and recent Windows 10 have it; for a PC without it, setup

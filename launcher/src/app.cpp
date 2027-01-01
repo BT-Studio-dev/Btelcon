@@ -415,7 +415,7 @@ std::string App::handleMessage(const std::string& message) {
                 if (status == "working" && !starting) return;
                 s["game"]["status"] = "running";
                 s["game"]["phase"] = "running";
-                s["game"]["label"] = "Falcon is running";
+                s["game"]["label"] = "Btelcon New is running";
                 s["game"]["done"] = 0;
                 s["game"]["total"] = 0;
                 s["game"]["error"] = nullptr;
@@ -690,7 +690,7 @@ std::string App::handleMessage(const std::string& message) {
         std::string text;
         if (options_.mock || !options_.mockState.empty()) {
             text =
-                "2026-11-14 18:02:19.150 INFO  [client] ---- Falcon 1.3.1 (Minecraft Java 26.4) ----\n"
+                "2026-11-14 18:02:19.150 INFO  [client] ---- Btelcon New 1.3.1 (Minecraft Java 26.4) ----\n"
                 "2026-11-14 18:02:19.188 INFO  [gpu] vendor AMD; renderer Radeon RX 580; version 4.5.0 Core Profile Context\n"
                 "2026-11-14 18:02:19.241 INFO  [options] render distance 8, simulation 6, LODs on (64 chunks, detail 2)\n"
                 "2026-11-14 18:02:21.598 INFO  [world] playing world 'New World' (hills, seed 12345)\n"
@@ -820,7 +820,7 @@ void App::setupJob() {
         s["phase"] = "setup";
         s["setup"]["error"] = nullptr;
         s["setup"]["steps"] = json::array({stepJson("runtime", kRuntimeStep), stepJson("folders", "Creating the launcher's folders"),
-                                           stepJson("client", "Installing the Falcon client"), stepJson("shortcut", kShortcutStep),
+                                           stepJson("client", "Installing the Btelcon New client"), stepJson("shortcut", kShortcutStep),
                                            stepJson("finish", "Finishing up")});
     });
     const auto pause = [&] { std::this_thread::sleep_for(std::chrono::milliseconds(140)); };  // (so each step can be read)
@@ -1064,7 +1064,7 @@ void App::finishSignIn(const MicrosoftTokens& tokens) {
 
 void App::launchJob() {
     // 1. the bundled client is in place
-    setGameProgress("working", {"client", "Preparing the Falcon client", 0, 0});
+    setGameProgress("working", {"client", "Preparing the Btelcon New client", 0, 0});
     fs::path exe;
     if (!hooks_.startGame) {
         const auto installed = installBundledClient(dataRoot(), client_);
@@ -1167,7 +1167,7 @@ void App::launchJob() {
         }
     }
     // The client's own version may have no tables yet (26.4 has none), and then it reads an older version's data folder. A PC that has
-    // never run Falcon has no such folder, so it is fetched here: that version's game data and the tables, without its sounds.
+    // never run Btelcon New has no such folder, so it is fetched here: that version's game data and the tables, without its sounds.
     if (const std::string older = files_.tablesVersion(); !usableGameData() && !older.empty()) {
         const auto fetched = files_.install(older, [&](const InstallProgress& p) { setGameProgress("working", p); }, cancel_, true);
         if (!fetched) {
@@ -1184,8 +1184,8 @@ void App::launchJob() {
     if (cancel_.load()) return mutate([&](json& s) { s["game"]["status"] = gameIdleStatus(); });
 
     // 4. start it
-    setGameProgress("working", {"start", "Starting Falcon", 0, 0});
-    // (Falcon's data tables were downloaded into the game folder with the game's files, which is where the client looks. While
+    setGameProgress("working", {"start", "Starting Btelcon New", 0, 0});
+    // (Btelcon New's data tables were downloaded into the game folder with the game's files, which is where the client looks. While
     // this version's tables have not been exported, an older version's complete data folder stands in beside its assets.)
     const std::optional<fs::path> exportedData = usableGameData();
     if (hooks_.startGame) {
@@ -1211,7 +1211,7 @@ void App::launchJob() {
             s["game"]["status"] = gameIdleStatus();
 #else
             // GameActivity reports running/stopped through its ResultReceiver. Keep the
-            // "Starting Falcon" state until that callback instead of prematurely showing idle.
+            // "Starting Btelcon New" state until that callback instead of prematurely showing idle.
 #endif
             s["game"]["error"] = nullptr;
         });
@@ -1232,7 +1232,7 @@ void App::launchJob() {
     // that is present but does not verify, or one from somebody else, stops the launch: the file on disk is then not the client this launcher carries.
     const FileSignature clientSignature = verifyFileSignature(exe, FALCON_LAUNCHER_PUBLISHER);
     if (clientSignature.state == FileSignature::State::Invalid) {
-        return setGameError({"untrusted", "The Falcon client could not be verified (" + clientSignature.error + "). Nothing was started."});
+        return setGameError({"untrusted", "The Btelcon New client could not be verified (" + clientSignature.error + "). Nothing was started."});
     }
     logLine(clientSignature.state == FileSignature::State::Signed ? "client signed by " + clientSignature.publisher : std::string("client is unsigned (a development build)"));
     STARTUPINFOW si{};
@@ -1255,7 +1255,7 @@ void App::launchJob() {
     logLine("started the client, process " + std::to_string(pi.dwProcessId));
     mutate([&](json& s) {
         s["game"]["status"] = "running";
-        s["game"]["label"] = "Falcon is running";
+        s["game"]["label"] = "Btelcon New is running";
         s["game"]["error"] = nullptr;
     });
     if (hooks_.gameRunning) hooks_.gameRunning(true);
@@ -1300,7 +1300,7 @@ void App::launchJob() {
     logLine("started the client, process " + std::to_string(child));
     mutate([&](json& s) {
         s["game"]["status"] = "running";
-        s["game"]["label"] = "Falcon is running";
+        s["game"]["label"] = "Btelcon New is running";
         s["game"]["error"] = nullptr;
     });
     if (hooks_.gameRunning) hooks_.gameRunning(true);
@@ -1334,7 +1334,7 @@ void App::mockJob(const std::string& which) {
             s["phase"] = "setup";
             s["setup"]["error"] = nullptr;
             s["setup"]["steps"] = json::array({stepJson("runtime", kRuntimeStep), stepJson("folders", "Creating the launcher's folders"),
-                                               stepJson("client", "Installing the Falcon client"), stepJson("shortcut", kShortcutStep),
+                                               stepJson("client", "Installing the Btelcon New client"), stepJson("shortcut", kShortcutStep),
                                                stepJson("finish", "Finishing up")});
         });
         for (const char* id : {"runtime", "folders", "client", "shortcut", "finish"}) {
@@ -1376,7 +1376,7 @@ void App::mockJob(const std::string& which) {
                 return;
             }
         }
-        setGameProgress("working", {"start", "Starting Falcon", 0, 0});
+        setGameProgress("working", {"start", "Starting Btelcon New", 0, 0});
         wait(500);
         mutate([&](json& s) { s["game"]["status"] = "running"; });
         if (hooks_.gameRunning) hooks_.gameRunning(true);
@@ -1387,7 +1387,7 @@ void App::mockJob(const std::string& which) {
 }
 
 void App::applyMockState(const std::string& which) {
-    const json steps = json::array({stepJson("runtime", "Checking the web runtime"), stepJson("folders", "Creating the launcher's folders"), stepJson("client", "Installing the Falcon client"),
+    const json steps = json::array({stepJson("runtime", "Checking the web runtime"), stepJson("folders", "Creating the launcher's folders"), stepJson("client", "Installing the Btelcon New client"),
                                     stepJson("shortcut", "Adding a Start menu shortcut"), stepJson("finish", "Finishing up")});
     const json owner = {{"name", "FalconPlayer"}, {"uuid", "069a79f444e94726a5befca90e38aaf5"}, {"owns", true}, {"hasProfile", true}, {"avatar", mockAvatar()}, {"offline", false}};
     mutate([&](json& s) {
@@ -1427,7 +1427,7 @@ void App::applyMockState(const std::string& which) {
             }
             if (which == "running") {
                 s["game"]["status"] = "running";
-                s["game"]["label"] = "Falcon is running";
+                s["game"]["label"] = "Btelcon New is running";
             }
         }
     });

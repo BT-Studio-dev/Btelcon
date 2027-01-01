@@ -157,7 +157,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
       <header className="page-head">
         <div>
           <h1>Shaders</h1>
-          <p>Full-screen effects for Falcon: its own native packs and Iris/OptiFine packs from Modrinth.</p>
+          <p>Full-screen effects for Btelcon New: its own native packs and Iris/OptiFine packs from Modrinth.</p>
         </div>
         <div className="page-head-actions">
           <button className="btn on-crimson" onClick={openFolder}>

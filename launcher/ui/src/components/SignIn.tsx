@@ -36,7 +36,7 @@ export function SignIn({ state }: { state: LauncherState }) {
         <section className="auth-card">
           <header className="auth-banner">
             <img className="auth-logo" src={falconLogo} alt="" width={64} height={64} draggable={false} />
-            <h1>{waiting ? 'Finish in the Microsoft window' : 'Sign in to Falcon'}</h1>
+            <h1>{waiting ? 'Finish in the Microsoft window' : 'Sign in to Btelcon New'}</h1>
           </header>
           <div className="auth-body">
             {waiting ? (
@@ -51,7 +51,7 @@ export function SignIn({ state }: { state: LauncherState }) {
               </>
             ) : (
               <>
-                <p>Use a Microsoft account that owns Minecraft: Java Edition, or choose the local offline profile below. Falcon never sees your Microsoft password.</p>
+                <p>Use a Microsoft account that owns Minecraft: Java Edition, or choose the local offline profile below. Btelcon New never sees your Microsoft password.</p>
                 <button className="btn microsoft" disabled={busy || !auth.configured} onClick={() => void call('signIn')}>
                   {busy ? <Spinner size={18} /> : <Microsoft size={18} />}
                   {busy ? auth.message || 'Signing you in…' : 'Sign in with Microsoft'}

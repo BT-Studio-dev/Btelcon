@@ -95,16 +95,17 @@ struct LatestRelease {
 // Shortcuts
 // ---------------------------------------------------------------------------------------------------------------------------
 
-// A "Falcon Launcher.lnk" found on this machine and what it points at.
+// A launcher shortcut found on this machine and what it points at. Both the current Btelcon New name and the legacy
+// Falcon Launcher name are recognized so an older installation can be cleaned up during the rename.
 struct LauncherShortcut {
     std::filesystem::path link;
     std::filesystem::path target;
 };
 
-// The shortcuts that must go: everything named "Falcon Launcher.lnk" that does not point at the installed launcher. A
-// launcher started from Downloads makes a shortcut to itself; once that copy is the installed one, that entry is a second
-// "Falcon Launcher" in Windows' search and in the Start menu, which is what this removes. Shortcuts of other names, and
-// the one that points at the installed launcher, are left alone.
+// The shortcuts that must go: everything named "Btelcon New Launcher.lnk" or the legacy "Falcon Launcher.lnk" that does
+// not point at the installed launcher. A launcher started from Downloads makes a shortcut to itself; once that copy is the
+// installed one, that entry is a second launcher entry in Windows' search and in the Start menu, which is what this removes.
+// Shortcuts of other names, and the one that points at the installed launcher, are left alone.
 [[nodiscard]] std::vector<std::filesystem::path> staleLauncherShortcuts(const std::vector<LauncherShortcut>& shortcuts,
                                                                         const std::filesystem::path& canonical);
 

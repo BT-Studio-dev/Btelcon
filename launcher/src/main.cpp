@@ -1,12 +1,12 @@
-// Falcon Launcher: sign in with a Microsoft account, check that the account owns Minecraft, install the game's files from Mojang, start
-// the (bundled) Falcon client. The window is drawn natively on Windows (ui/) and is a web view showing the React page on Linux and a Mac; everything
+// Btelcon New Launcher: sign in with a Microsoft account, check that the account owns Minecraft, install the game's files from Mojang, start
+// the (bundled) Btelcon New client. The window is drawn natively on Windows (ui/) and is a web view showing the React page on Linux and a Mac; everything
 // it can ask for is in app.hpp.
 //
 // Options (all for development):  --mock [state]         pretend flows with no network or disk; with a state the UI is frozen in it
 //                                  --screenshot <file.png> [--wait <ms>]   draw the UI off-screen, save it, write <file>.txt with the timings, exit
 //                                  --selftest-signin      open the Microsoft sign-in window invisibly, check that it hands back the redirect and that it can be cancelled (no network), exit code 0 when it does
-//                                  --selftest-tables <dir>   download Falcon's data tables into <dir>/26.4 like the installation does (real network), check them, write <dir>/selftest-tables.txt, exit code 0 when they are good
-//                                  --selftest-install <dir>  download the game's files and Falcon's data tables into <dir>/26.4 like the installation does (real network, a few hundred MB), write <dir>/selftest-install.txt, exit code 0 when it worked
+//                                  --selftest-tables <dir>   download Btelcon New's data tables into <dir>/26.4 like the installation does (real network), check them, write <dir>/selftest-tables.txt, exit code 0 when they are good
+//                                  --selftest-install <dir>  download the game's files and Btelcon New's data tables into <dir>/26.4 like the installation does (real network, a few hundred MB), write <dir>/selftest-install.txt, exit code 0 when it worked
 //                                  --selftest-mods <dir>     search Modrinth for mods of 26.4, fetch their icons and install the first one that has a .jar into <dir>/mods (real network), write <dir>/selftest-mods.txt, exit code 0 when it worked
 //                                  --selftest-update <dir>   ask GitHub for the latest release, download its launcher into <dir> and check its SHA-256: nothing is installed and nothing running is touched (real network), write <dir>/selftest-update.txt, exit code 0 when the download verified
 //                                  --ui-script <file>     with --screenshot on Windows: a JSON list of clicks, hovers, scrolls and typing to do first
@@ -284,7 +284,7 @@ using Instance = void*;
 int launcherMain(Instance instance, const Args& args) {
     [[maybe_unused]] const Instance unusedOnLinux = instance;
     const bool testRun = args.mock || args.selfTestSignIn || !args.screenshot.empty();
-    logLine(std::string("Falcon Launcher ") + FALCON_LAUNCHER_VERSION + " starting");
+    logLine(std::string("Btelcon New Launcher ") + FALCON_LAUNCHER_VERSION + " starting");
     if (!args.verifySignature.empty()) return verifySignature(args.verifySignature);
     if (!args.selfTestTables.empty()) return selfTestTables(args.selfTestTables);
     if (!args.selfTestInstall.empty()) return selfTestInstall(args.selfTestInstall);
@@ -299,7 +299,7 @@ int launcherMain(Instance instance, const Args& args) {
             ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
         } else {
-            logLine("another Falcon Launcher process is running (it is still starting, or has no window yet)");
+            logLine("another Btelcon New Launcher process is running (it is still starting, or has no window yet)");
         }
         return 0;
     }
@@ -353,7 +353,7 @@ int launcherMain(Instance instance, const Args& args) {
             logLine("the launcher's self check failed: carrying on");
         }
         if (action == SelfAction::HandedOver) {
-            logLine("Falcon Launcher closed");
+            logLine("Btelcon New Launcher closed");
             return 0;
         }
     } else {
@@ -533,7 +533,7 @@ int launcherMain(Instance instance, const Args& args) {
 #else
     if (single >= 0) ::close(single);
 #endif
-    logLine("Falcon Launcher closed");
+    logLine("Btelcon New Launcher closed");
     if (args.selfTestSignIn) code = redirectOk && cancelOk ? 0 : 3;
     return code;
 }

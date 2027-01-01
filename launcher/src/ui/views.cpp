@@ -121,7 +121,7 @@ ErrorMeta describeError(const std::string& code, const std::string& raw) {
     if (code == "bad_response") return say("An answer was not understood", "A sign-in service sent something unexpected. Please try again.");
     if (code == "corrupt") return say("A download did not match its checksum", "A file from Mojang was damaged on the way. Try again.");
     if (code == "disk") return say("Could not write to disk", "Check that the drive has room and that nothing is blocking the folder.");
-    if (code == "spawn") return say("Falcon could not start", "The system would not start the game. Security software sometimes blocks new programs.");
+    if (code == "spawn") return say("Btelcon New could not start", "The system would not start the game. Security software sometimes blocks new programs.");
     return say("Something went wrong", "An unexpected error occurred.");
 }
 
@@ -391,7 +391,7 @@ struct Views {
         if (!meta.actionUrl.empty()) buttons->add(button(id + ".action", {Plain, Small}, kExternal, meta.actionLabel, calling("openUrl", {{"url", meta.actionUrl}})));
         const bool done = ui.copied_ == id + ".copy";
         buttons->add(button(id + ".copy", {Text, Small}, kCopy, done ? "Copied" : "Copy details",
-                            copying("Falcon Launcher error [" + (code.empty() ? std::string("unknown") : code) + "]: " + (message.empty() ? meta.description : message), id + ".copy")));
+                            copying("Btelcon New Launcher error [" + (code.empty() ? std::string("unknown") : code) + "]: " + (message.empty() ? meta.description : message), id + ".copy")));
         body->add(std::move(buttons));
         return with(std::move(n), std::move(mark), std::move(body));
     }
@@ -602,7 +602,7 @@ struct Views {
         if (!flag(account, "offline") && !flag(account, "owns")) {
             const std::string name = str(account, "name");
             NodePtr words = paragraph("p",
-                                      {{"Falcon starts only for accounts that own ", font(13.5f, kText2), "", 0}, {"Minecraft: Java Edition", font(13.5f, kText, 650), "strong", 0},
+                                      {{"Btelcon New starts only for accounts that own ", font(13.5f, kText2), "", 0}, {"Minecraft: Java Edition", font(13.5f, kText, 650), "strong", 0},
                                        {". You are signed in as ", font(13.5f, kText2), "", 0}, {name.empty() ? "this account" : name, font(13.5f, kText, 650), "strong", 0},
                                        {", which does not.", font(13.5f, kText2), "", 0}},
                                       13.5f * 1.55f);
@@ -627,7 +627,7 @@ struct Views {
         const double done = num(game, "done"), total = num(game, "total");
         const bool known = working && total > 0;
         const float fraction = running ? 1.0f : !working ? 0.0f : known ? static_cast<float>(std::min(1.0, done / total)) : -1.0f;
-        std::string said = running ? "Falcon is running" : working ? (label.empty() ? "Working\xe2\x80\xa6" : label) : missing ? "Not installed yet: about 400 MB, downloaded once" : "Ready to play";
+        std::string said = running ? "Btelcon New is running" : working ? (label.empty() ? "Working\xe2\x80\xa6" : label) : missing ? "Not installed yet: about 400 MB, downloaded once" : "Ready to play";
         if (known) said += "  " + (str(game, "phase") == "extract" ? std::to_string(std::llround(done)) + " of " + std::to_string(std::llround(total)) + " files" : formatBytes(done) + " of " + formatBytes(total));
 
         NodePtr hero = column("header.hero", 16);
@@ -782,7 +782,7 @@ struct Views {
         n->add(pageHead("Settings", "How the game starts, where the files are, and the account."));
         n->add(settingCard("Game", rows(settingRow(settingText("Fullscreen", "Start the game in fullscreen."), toggle("fullscreen", flag(values, "fullscreen"), "fullscreen")),
                                         settingRow(settingText("VSync", "Match the frame rate to your screen."), toggle("vsync", flag(values, "vsync"), "vsync")))));
-        n->add(settingCard("Launcher", rows(settingRow(settingText("Update Falcon automatically", "Check GitHub at startup and install verified updates for the launcher and bundled client."),
+        n->add(settingCard("Launcher", rows(settingRow(settingText("Update Btelcon New automatically", "Check GitHub at startup and install verified updates for the launcher and bundled client."),
                                                       toggle("autoUpdate", flag(values, "autoUpdate"), "autoUpdate")),
                                            settingRow(settingText("Minimise the launcher", "Get this window out of the way once the game starts. It comes back when you close the game."),
                                                       toggle("closeLauncher", !flag(values, "keepOpen"), "keepOpen")),
@@ -812,7 +812,7 @@ struct Views {
         skinButtons->add(button("nextSkin", {Plain, Small}, nullptr, "\xC2\xBB", skinSetting(1)));
         n->add(settingCard("Skin", rows(settingRow(settingText("Default skin", "Choose a Minecraft default skin for the local player. Automatic uses the account skin when one is available."), std::move(skinButtons)))));
         NodePtr version = text("span.muted", "Minecraft \037" + str(app, "gameVersion"), font(14, kMuted));
-        n->add(settingCard("About", rows(settingRow(settingText("Falcon Launcher", "Version " + str(app, "version") + (flag(app, "mock") ? " \xc2\xb7 demo mode" : "")), std::move(version)))));
+        n->add(settingCard("About", rows(settingRow(settingText("Btelcon New Launcher", "Version " + str(app, "version") + (flag(app, "mock") ? " \xc2\xb7 demo mode" : "")), std::move(version)))));
         return n;
     }
 
@@ -820,7 +820,7 @@ struct Views {
     NodePtr logs() const {
         const json& app = at(state, "app");
         NodePtr n = page("div.page");
-        n->add(pageHead("Logs", "What Falcon did: the newest lines are at the bottom. This page follows the log while the game runs."));
+        n->add(pageHead("Logs", "What Btelcon New did: the newest lines are at the bottom. This page follows the log while the game runs."));
         NodePtr c = card("section.card.logs");
         c->gap = 14;
         c->add(path("div.path", str(app, "logsDir")));
@@ -1076,14 +1076,14 @@ struct Views {
         const json& m = at(state, "mods");
         NodePtr n = page("div.page");
         NodePtr open = button("openMods", {Plain}, kFolder, "Open mods folder", calling("openFolder", {{"which", "mods"}}));
-        n->add(pageHead("Mods", "Browse Modrinth for mods of Minecraft \037" + str(m, "gameVersion") + "\037 and install them into Falcon\xe2\x80\x99s mods folder.", std::move(open)));
+        n->add(pageHead("Mods", "Browse Modrinth for mods of Minecraft \037" + str(m, "gameVersion") + "\037 and install them into Btelcon New\xe2\x80\x99s mods folder.", std::move(open)));
         NodePtr stack = column("div.stack", 18);
 
         const auto plain = [](const std::string& w) { return Span{w, font(13, kText2), "", 0}; };
         const auto bold = [](const std::string& w) { return Span{w, font(13, kText, 650), "strong", 0}; };
         stack->add(admonition("Java JAR downloads are allowed",
                               paragraph("p", {plain("Modrinth results, including "), bold("Sodium"), plain(", "), bold("Lithium"), plain(", "), bold("Iris"), plain(" and "), bold("FerriteCore"),
-                                              plain(" can be downloaded and saved. Falcon\xe2\x80\x99s JVM runs supported Fabric and Quilt start-up code; optimization mods that replace its renderer or chunk code are listed but not started.")},
+                                              plain(" can be downloaded and saved. Btelcon New\xe2\x80\x99s JVM runs supported Fabric and Quilt start-up code; optimization mods that replace its renderer or chunk code are listed but not started.")},
                                         13 * 1.55f)));
 
         NodePtr tools = row("section.card.toolbar", 10);
@@ -1178,7 +1178,7 @@ struct Views {
         const json& s = at(state, "shaders");
         const json& installed = at(s, "installed");
         NodePtr n = page("div.page");
-        n->add(pageHead("Shaders", "Full-screen effects for Falcon: its own native packs and Iris/OptiFine packs from Modrinth.",
+        n->add(pageHead("Shaders", "Full-screen effects for Btelcon New: its own native packs and Iris/OptiFine packs from Modrinth.",
                         button("openShaders", {Plain}, kFolder, "Open shader packs folder", calling("openFolder", {{"which", "shaderpacks"}}))));
         NodePtr stack = column("div.stack", 18);
         NativeUi* target = &ui;
@@ -1411,7 +1411,7 @@ struct Views {
         const bool inBrowser = waiting && flag(auth, "browser");
         if (waiting) {
             body->add(centeredText("h1", inBrowser ? "Check your browser" : "Check the window", heading(30, kText)));
-            body->add(centeredText("p", inBrowser ? "Sign in on Microsoft\xe2\x80\x99s page. When it ends on a blank page, copy that page\xe2\x80\x99s address (Ctrl+L, then Ctrl+C) and Falcon carries on by itself."
+            body->add(centeredText("p", inBrowser ? "Sign in on Microsoft\xe2\x80\x99s page. When it ends on a blank page, copy that page\xe2\x80\x99s address (Ctrl+L, then Ctrl+C) and Btelcon New carries on by itself."
                                                   : "Finish signing in on the Microsoft page that opened, then come back here.", font(14, kMuted), 14 * 1.6f));
             ui.animating_ = !ui.frozen;
             NodePtr spin = blocks(12, -1, ui.now_, ui.frozen);
@@ -1432,7 +1432,7 @@ struct Views {
             ms->self = Align::Stretch;
             body->add(std::move(ms));
             if (!busy && !message.empty()) body->add(centeredText("div.auth-note", message, font(12.5f, kAmber)));
-            body->add(centeredText("p", "You type your password on Microsoft\xe2\x80\x99s own page. Falcon never sees it.", font(14, kMuted), 14 * 1.6f));
+            body->add(centeredText("p", "You type your password on Microsoft\xe2\x80\x99s own page. Btelcon New never sees it.", font(14, kMuted), 14 * 1.6f));
             body->add(centeredText("h2", "Play offline", font(16, kText, 700)));
             body->add(centeredText("p", "Create a local player name for offline play and offline-mode servers. No Microsoft sign-in is needed.", font(13, kMuted), 13 * 1.5f));
             NodePtr offlineInput = search("offlineName", ui.offlineField_, "Player name", kLock);

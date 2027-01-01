@@ -99,7 +99,7 @@ bool WebHost::create() {
         return false;
     }
     g_set_prgname("falcon-launcher");  // (the name a desktop matches the window to the application menu entry by: the window class on X11, the app id on Wayland)
-    g_set_application_name("Falcon Launcher");
+    g_set_application_name("Btelcon New Launcher");
 
     impl_->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     GtkWindow* window = GTK_WINDOW(impl_->window);

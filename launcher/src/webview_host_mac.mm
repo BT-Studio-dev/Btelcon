@@ -279,7 +279,7 @@ void WebHost::runOnUi(std::function<void()> fn) {
     });
 }
 
-// A minimal main menu, so Cmd+Q and "Quit Falcon Launcher" exist as they do in every Mac program.
+// A minimal main menu, so Cmd+Q and "Quit Btelcon New Launcher" exist as they do in every Mac program.
 static void installMainMenu() {
     NSMenu* menuBar = [[NSMenu alloc] init];
     NSMenuItem* applicationItem = [[NSMenuItem alloc] init];
@@ -311,7 +311,7 @@ bool WebHost::create() {
                                                        styleMask:NSWindowStyleMaskBorderless
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
-        impl_->window.title = narrow(options_.title).empty() ? @"Falcon Launcher" : [NSString stringWithUTF8String:narrow(options_.title).c_str()];
+        impl_->window.title = narrow(options_.title).empty() ? @"Btelcon New Launcher" : [NSString stringWithUTF8String:narrow(options_.title).c_str()];
         impl_->window.releasedWhenClosed = NO;
         impl_->window.movableByWindowBackground = NO;
         impl_->window.backgroundColor = [NSColor colorWithSRGBRed:static_cast<double>((ui::kBg >> 16) & 0xff) / 255.0

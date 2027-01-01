@@ -105,10 +105,10 @@ function Overview({ state }: { state: LauncherState }) {
         </section>
 
         <section className="card">
-          <h2>About Falcon</h2>
+          <h2>About Btelcon New</h2>
           <p className="muted">
-            Falcon is a Minecraft: Java Edition client written from scratch in C++ and OpenGL. It reads the game&rsquo;s own assets, which this launcher downloads from Mojang for your account.
-            Nothing from Minecraft is bundled with Falcon.
+            Btelcon New is a Minecraft: Java Edition client written from scratch in C++ and OpenGL. It reads the game&rsquo;s own assets, which this launcher downloads from Mojang for your account.
+            Nothing from Minecraft is bundled with Btelcon New.
           </p>
         </section>
       </div>
@@ -165,7 +165,7 @@ export function InstancePage({ state }: { state: LauncherState }) {
             </>
           }
         >
-          Falcon starts only for accounts that own <strong>Minecraft: Java Edition</strong>. You are signed in as <strong>{account.name || 'this account'}</strong>, which does not.
+          Btelcon New starts only for accounts that own <strong>Minecraft: Java Edition</strong>. You are signed in as <strong>{account.name || 'this account'}</strong>, which does not.
         </Notice>
       </div>
     );
@@ -207,7 +207,7 @@ export function InstancePage({ state }: { state: LauncherState }) {
         </div>
         <div className="hero-meta">
           <div className="hero-title">
-            <h1>Falcon</h1>
+            <h1>Btelcon New</h1>
             <span className="hero-chip">v{state.app.version}</span>
           </div>
           <div className="hero-sub">
