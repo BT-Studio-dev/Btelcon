@@ -327,6 +327,21 @@ details summary::-webkit-details-marker {
   color: var(--text);
 }
 
+/* Light theme: the 4K wallpaper is a flat, faint hero backdrop only. The screenshots below are still the game's own. */
+:root[data-theme='light'] .hero {
+  position: relative;
+  isolation: isolate;
+}
+
+:root[data-theme='light'] .hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/wallpaper-light-4k.jpg') center / cover no-repeat;
+  opacity: 0.18;
+}
+
 /* ---------- hero ---------- */
 
 .hero {

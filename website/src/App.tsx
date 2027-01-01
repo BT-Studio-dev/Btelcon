@@ -96,6 +96,9 @@ function Footer() {
           <a href={`${DOCS}/LICENSE`} target="_blank" rel="noreferrer">
             Licence
           </a>
+          <a href="/wallpaper-light-4k.jpg" download>
+            Light wallpaper (4K)
+          </a>
         </nav>
 
         <nav className="footer-col" aria-label="Documentation">
