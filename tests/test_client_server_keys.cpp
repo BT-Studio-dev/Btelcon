@@ -260,7 +260,7 @@ void test_server_ping() {
         CHECK(r.state == falcon::PingState::Incompatible && r.versionIsOld && r.protocol == 0 && !r.hasPlayers);
     }
     {  // a favicon that is not a PNG data URL is ignored
-        FakeStatusServer server(R"({"version":{"name":"a","protocol":777},"favicon":"http://example.com/x.png"})");
+        FakeStatusServer server(R"({"version":{"name":"a","protocol":778},"favicon":"http://example.com/x.png"})");
         const auto r = falcon::ServerPing::runBlocking("127.0.0.1", server.port);
         CHECK(r.state == falcon::PingState::Successful && r.faviconPng.empty());
     }
