@@ -63,7 +63,19 @@ jobs:
       - name: Test
         shell: pwsh
         run: |
-          & "$env:ProgramFiles\CMake\bin\cmake.exe" --build --preset check -j 4
+          & "$env:ProgramFiles\CMake\bin\cmake.exe" --build --preset check -j 4 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\windows-test.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The failing checks' own words, as annotations (CHECK failed lines, the ctest summary, any test compile errors).
+      - name: Report test failures
+        if: failure()
+        shell: pwsh
+        run: |
+          $lines = @()
+          $f = "$env:RUNNER_TEMP\windows-test.log"
+          if (Test-Path $f) { $lines = Get-Content $f | Where-Object { $_ -match 'CHECK failed|tests failed|FAILED|error:|Segmentation|Abort' } }
+          $lines | Select-Object -First 40 | ForEach-Object { Write-Output ("::error title=Test failed::" + (($_ -replace '%', '%25').Trim())) }
+          if ($lines.Count -eq 0) { Write-Output "::error title=Test failed::no failure lines found in the test log" }
 
       - uses: actions/upload-artifact@v4
         with:

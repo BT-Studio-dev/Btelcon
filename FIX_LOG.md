@@ -126,7 +126,9 @@ Raw step logs could not be downloaded from this sandbox (the log host is outside
 
 5. **Add the missing `armorEquipSound` definition.** With fixes 1–4 the Android build compiles every translation unit and fails only at link: `undefined symbol: falcon::armorEquipSound(std::string_view)` (run `53164901529`, all 3 ABIs — the only undefined symbol reported). The declaration and both callers (`game_session_blocks.cpp`, `game_session_dispensers.cpp`) were ported; the definition was not. Added it to `src/world/item_registry.cpp` (before `hasItemRegistry()`, upstream's position and code verbatim: suffix/prefix matching on the item name → `item.armor.equip_*` sound names).
 
-Next: harvest the runs of fixes 1–5 — the Android build should now link, and the Linux/Windows/macOS PR runs will exercise the rest (including the Windows-only SM3/D3D9 sources, which no other platform compiles). Repeat until all workflows are green.
+6. **Builds green everywhere; the Test step is the remaining failure.** With fixes 1–5: the Android PR run (`53165994787`) passed completely — build on all 3 ABIs, APK packaging (PR disposable key), ABI/min-SDK verification, and the x86_64 emulator smoke test. Linux (`53165994814`), Windows (`53165995180`) and macOS x2 (`53165994797`) PR runs pass both build steps — including the Windows-only SM3/D3D9 sources, which compiled and linked clean — and fail only at `Test`. The Android *push* runs stop at `Package the APK`: "ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD are required outside pull-request test builds". Those signing secrets lived in `deleted-wrong-` and do not transfer between repositories; re-add them in Settings → Secrets → Actions for signed push builds (PR builds already work with the disposable key). To surface the test failures, the Test steps in `linux.yml`/`macos.yml`/`windows.yml` now tee their log and a `Report test failures` step publishes the `CHECK failed` lines, the ctest summary and any test compile errors as annotations, like the build reporter.
+
+Next: harvest the test-failure annotations, fix the named tests/code, and repeat until the Test steps are green too.
 
 ## Re-checking this log later
 
