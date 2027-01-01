@@ -137,7 +137,7 @@ jobs:
             "$tools/aapt2" dump badging "$apk" > apk-badging.txt
             wc -c apk-badging.txt
             cat apk-badging.txt
-            grep -F "application-label:'Falcon android'" apk-badging.txt
+            grep -F "application-label:'Btelcon'" apk-badging.txt
             # Build-tools 37 calls the minimum-SDK field minSdkVersion; older releases call it sdkVersion.
             grep -Ei "(minSdkVersion|sdkVersion):'26'" apk-badging.txt
             grep -Ei "targetSdkVersion:'34'" apk-badging.txt
