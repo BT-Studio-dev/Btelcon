@@ -2,6 +2,7 @@
 
 
 #include "falcon/assets/resource_manager.hpp"
+#include "falcon/render/player_body.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -230,6 +231,18 @@ Image PlayerPreview::render(const View& view) const {
     image.height = std::max(view.y1 - view.y0, 1) * gs;
     image.rgba.assign(static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4, 0);
 
+    const Image* selectedSkin = view.skin != nullptr && !view.skin->empty() ? view.skin : nullptr;
+    bool selectedSlim = view.slim;
+    if (view.defaultSkin >= 0 && view.defaultSkin <= 17) {
+        auto [it, inserted] = defaultSkins_.try_emplace(view.defaultSkin);
+        if (inserted && resources_ != nullptr) {
+            const auto bytes = resources_->readBytes(ResourceLocation("minecraft", defaultSkinPath(view.defaultSkin)));
+            if (auto image = bytes ? decodePng(*bytes) : std::nullopt) it->second = std::move(*image);
+        }
+        selectedSkin = it->second.empty() ? nullptr : &it->second;
+        selectedSlim = view.defaultSkin < 9;
+    }
+
     // The follow-the-mouse numbers of InventoryScreen.extractEntityInInventoryFollowsMouse.
     const float cx = static_cast<float>(view.x0 + view.x1) / 2.0f;
     const float cy = static_cast<float>(view.y0 + view.y1) / 2.0f;
@@ -246,7 +259,7 @@ Image PlayerPreview::render(const View& view) const {
     // The pose of the figure in the game: LivingEntityRenderer turns it (180 - bodyRot about Y), flips the model's y-down, mirrored space
     // to the world (scale(-1, -1, 1)), shrinks the player to 0.9375 and drops it by 1.501; the GUI then puts a half-turn about Z and
     // the tilt about X (the mouse's up and down) on it and moves it by half the player's height (1.8) plus the box's offset.
-    EntityPart model = view.slim && hasSlim_ ? slimModel_ : model_;
+    EntityPart model = selectedSlim && hasSlim_ ? slimModel_ : model_;
     if (EntityPart* head = model.find("head")) {
         head->rotation[1] = headYawDegrees * degrees;
         head->rotation[0] = headPitchDegrees * degrees;
@@ -291,7 +304,7 @@ Image PlayerPreview::render(const View& view) const {
         const std::string layer = slot == 2 ? "humanoid_leggings" : "humanoid";
         const Image* picture = armorImage(layer, material, material == "leather");
         if (picture == nullptr) continue;
-        EntityPart worn = view.slim && hasSlim_ ? armorModelsSlim_[slot] : armorModels_[slot];
+        EntityPart worn = selectedSlim && hasSlim_ ? armorModelsSlim_[slot] : armorModels_[slot];
         copyPose(copyPose, worn);
         static constexpr std::array<bool, 7> kAll = {true, true, true, true, true, true, true};  // (armor's parts share the skin layers' names)
         std::vector<Face> pieces;
@@ -304,7 +317,7 @@ Image PlayerPreview::render(const View& view) const {
         }
     }
 
-    fill(image, faces, view.skin != nullptr && !view.skin->empty() ? *view.skin : skin_);
+    fill(image, faces, selectedSkin != nullptr ? *selectedSkin : skin_);
     return image;
 }
 

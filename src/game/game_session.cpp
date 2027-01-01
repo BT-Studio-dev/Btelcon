@@ -1695,6 +1695,7 @@ void GameSession::drawPlayerPreview(GuiGraphics& g, int x0, int y0, int x1, int 
     view.mouseY = mouseY;
     view.ageTicks = playerAgeTicks_ + partialTick_;
     view.parts = services_.options.modelParts;
+    view.defaultSkin = services_.options.defaultSkin;
     static constexpr int kArmorSlots[4] = {Inventory::kHead, Inventory::kChest, Inventory::kLegs, Inventory::kFeet};
     for (std::size_t i = 0; i < 4; ++i) {
         const ItemStack& worn = inventory_.item(kArmorSlots[i]);

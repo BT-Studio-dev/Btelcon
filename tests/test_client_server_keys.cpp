@@ -229,7 +229,7 @@ private:
 void test_server_ping() {
 #ifdef _WIN32
     const std::string json =
-        R"({"version":{"name":"26.3","protocol":777},"players":{"max":20,"online":3,"sample":[)"
+        R"({"version":{"name":"26.4","protocol":778},"players":{"max":20,"online":3,"sample":[)"
         R"({"id":"069a79f4-44e9-4726-a5be-fca90e38aaf5","name":"Notch"},)"
         R"({"id":"00000000-0000-0000-0000-000000000000","name":"Anonymous Player"}]},)"
         R"("description":{"text":"Hi ","color":"gold","extra":[{"text":"there","bold":true}]},)"
@@ -241,11 +241,11 @@ void test_server_ping() {
         CHECK(falcon::plainText(r.motd) == "Hi there" && r.motd.size() == 2 && r.motd[1].bold);
         CHECK(r.hasPlayers && r.playersOnline == 3 && r.playersMax == 20 && r.playersNotListed == 1);
         CHECK(r.playerSample.size() == 2 && r.playerSample[0] == "Notch" && r.playerSample[1].empty());  // "" = anonymous
-        CHECK(r.versionName == "26.3" && !r.versionIsOld && r.protocol == 777);
+        CHECK(r.versionName == "26.4" && !r.versionIsOld && r.protocol == 778);
         CHECK(r.faviconPng == std::vector<unsigned char>({0, 1, 2}));
         CHECK(r.pingMillis >= 0 && r.pingMillis < 2000);
         // The client spoke the status protocol and nothing else.
-        CHECK(server.protocol == 777 && server.host == "127.0.0.1" && server.hostPort == server.port && server.nextState == 1);
+        CHECK(server.protocol == 778 && server.host == "127.0.0.1" && server.hostPort == server.port && server.nextState == 1);
         CHECK(server.gotStatusRequest && server.gotPingRequest);
     }
     {  // another protocol number is "incompatible", with the server's own version name

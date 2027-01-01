@@ -196,6 +196,11 @@ private:
     ItemIcons& icons_;
     bool slim_ = false;
     Texture2D skin_;
+    const ResourceManager* resources_ = nullptr;
+    Image accountSkin_;
+    bool hasAccountSkin_ = false;
+    bool accountSlim_ = false;
+    int defaultSkin_ = -1;
 public:
     // The arm in a skin of the player's own (wide arms: the hand is drawn with the wide arm).
     // After the resource packs changed: the models and pictures read so far are forgotten (the skin stays: it may be the player's own).
@@ -209,11 +214,11 @@ public:
         mapBackgroundTried_ = false;
     }
     // The account's skin also determines the arm model: Alex uses three-pixel arms, Steve four.
-    void setSkin(const Image& skin, bool slim) {
-        skin_ = Texture2D(skin, FilterMode::Nearest);
-        slim_ = slim;
-    }
+    // An explicit local default skin temporarily takes precedence; Automatic restores this picture.
+    void setSkin(const Image& skin, bool slim);
     void setSkin(const Image& skin) { setSkin(skin, slim_); }
+    // -1 is Automatic; 0-8 are slim defaults and 9-17 wide defaults.
+    void setDefaultSkin(int index);
     [[nodiscard]] bool slim() const { return slim_; }
 private:
     ShaderProgram armShader_;

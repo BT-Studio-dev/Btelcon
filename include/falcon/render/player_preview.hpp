@@ -32,6 +32,8 @@ public:
         // (minecraft:player_slim) because the sleeves are laid out differently in the picture.
         const Image* skin = nullptr;
         bool slim = false;
+        // -2 keeps the account/default Steve above; 0-17 explicitly selects a Minecraft default skin.
+        int defaultSkin = -2;
         // What is worn: head, chest, legs, feet, as item names ("iron_helmet"); empty for nothing.
         std::array<std::string, 4> armor{};
     };
@@ -61,6 +63,7 @@ private:
     Image skin_;
     EntityPart armorModels_[4], armorModelsSlim_[4];  // the worn layers; a missing one is left without polygons
     mutable std::map<std::string, Image> armorImages_;
+    mutable std::map<int, Image> defaultSkins_;
     [[nodiscard]] const Image* armorImage(const std::string& layer, const std::string& material, bool dyeUndyed) const;
     const ResourceManager* resources_ = nullptr;
     std::filesystem::path dataDir_;

@@ -64,6 +64,8 @@ struct GameOptions {
     // Cape, Jacket, Left Sleeve, Right Sleeve, Left Pant Leg, Right Pant Leg, Hat.
     std::array<bool, 7> modelParts = {true, true, true, true, true, true, true};
     bool mainHandRight = true;
+    // Local default skin: -1 means account/UUID selection; 0-8 are slim defaults and 9-17 wide defaults.
+    int defaultSkin = -1;
 
     // ---- chat ----
     ChatVisibility chatVisibility = ChatVisibility::Full;

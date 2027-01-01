@@ -47,6 +47,7 @@ void GameOptions::save(OptionsFile& f) const {
 
     for (std::size_t i = 0; i < modelParts.size(); ++i) f.set(kPartKeys[i], modelParts[i]);
     f.set("mainHand", mainHandRight ? std::string("right") : std::string("left"));
+    f.set("defaultSkin", defaultSkin);
 
     f.set("chatVisibility", static_cast<int>(chatVisibility));
     f.set("chatColors", chatColors);
@@ -182,6 +183,8 @@ void GameOptions::load(const OptionsFile& f) {
 
     for (std::size_t i = 0; i < modelParts.size(); ++i) modelParts[i] = f.getBool(kPartKeys[i], modelParts[i]);
     mainHandRight = f.getString("mainHand", mainHandRight ? "right" : "left") != "left";
+    const int savedSkin = f.getInt("defaultSkin", -1);
+    defaultSkin = savedSkin >= -1 && savedSkin <= 17 ? savedSkin : -1;
 
     chatVisibility = readEnum(f, "chatVisibility", chatVisibility, 3);
     chatColors = f.getBool("chatColors", chatColors);

@@ -119,12 +119,12 @@ bool freshAccount(const json& config, json& account) {
     if (!cached.value("owns", false) || !cached.value("hasProfile", false)) return false;
     if (nowSeconds() - cached.value("at", static_cast<std::int64_t>(0)) > kAccountCheckSeconds) return false;
     account = json{{"name", cached.value("name", std::string())}, {"uuid", cached.value("uuid", std::string())}, {"owns", true}, {"hasProfile", true},
-                   {"avatar", cached.value("avatar", std::string())}, {"offline", false}};
+                   {"avatar", cached.value("avatar", std::string()).empty() ? steveAvatar() : cached.value("avatar", std::string())}, {"offline", false}};
     return !account["name"].get<std::string>().empty();
 }
 
 json accountJson(const MinecraftAccount& a, const std::string& avatar) {
-    return json{{"name", a.name}, {"uuid", a.uuid}, {"owns", a.ownsGame}, {"hasProfile", a.hasProfile}, {"avatar", avatar}, {"offline", false}};
+    return json{{"name", a.name}, {"uuid", a.uuid}, {"owns", a.ownsGame}, {"hasProfile", a.hasProfile}, {"avatar", avatar.empty() ? steveAvatar() : avatar}, {"offline", false}};
 }
 
 bool validOfflineName(const std::string& name) {
@@ -153,7 +153,7 @@ std::string offlineUuid(const std::string& name) {
 }
 
 json makeOfflineAccount(const std::string& name) {
-    return json{{"name", name}, {"uuid", offlineUuid(name)}, {"owns", false}, {"hasProfile", true}, {"avatar", ""}, {"offline", true}};
+    return json{{"name", name}, {"uuid", offlineUuid(name)}, {"owns", false}, {"hasProfile", true}, {"avatar", steveAvatar()}, {"offline", true}};
 }
 
 bool readOfflineAccount(const json& config, json& account) {
@@ -161,26 +161,12 @@ bool readOfflineAccount(const json& config, json& account) {
     const json& saved = config["offlineAccount"];
     const std::string name = saved.value("name", std::string()), uuid = saved.value("uuid", std::string());
     if (!validOfflineName(name) || !validOfflineUuid(uuid) || uuid != offlineUuid(name)) return false;
-    account = json{{"name", name}, {"uuid", uuid}, {"owns", false}, {"hasProfile", true}, {"avatar", ""}, {"offline", true}};
+    account = json{{"name", name}, {"uuid", uuid}, {"owns", false}, {"hasProfile", true}, {"avatar", steveAvatar()}, {"offline", true}};
     return true;
 }
 
-// The demo mode's pretend player: a small blocky face, so the UI can be worked on and photographed without an account.
-std::string mockAvatar() {
-    static const std::string cached = [] {
-        const unsigned char palette[][4] = {{70, 43, 26, 255}, {96, 60, 35, 255}, {198, 134, 98, 255}, {176, 114, 82, 255},
-                                            {250, 250, 250, 255}, {64, 60, 150, 255}, {120, 70, 60, 255}, {94, 58, 40, 255}};
-        enum { H, h, S, s, W, B, M, D };
-        const int face[8][8] = {{H, h, H, H, H, H, h, H}, {H, H, H, h, H, H, H, H}, {H, S, S, S, S, S, S, H}, {S, S, S, S, S, S, S, S},
-                                {S, W, B, S, S, B, W, S}, {S, S, S, s, s, S, S, S}, {S, D, M, M, M, M, D, S}, {S, D, D, D, D, D, D, S}};
-        unsigned char rgba[8 * 8 * 4];
-        for (int y = 0; y < 8; ++y) {
-            for (int x = 0; x < 8; ++x) std::copy(palette[face[y][x]], palette[face[y][x]] + 4, rgba + (y * 8 + x) * 4);
-        }
-        return avatarFromFace(rgba);
-    }();
-    return cached;
-}
+// The demo mode and accounts without a downloaded skin use the same blocky Steve-like face.
+std::string mockAvatar() { return steveAvatar(); }
 
 std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 
@@ -249,9 +235,12 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
     // The shader pack the client last had on (it keeps the choice in falcon_options.txt). Read now so the
     // Shaders tab starts on the truth instead of showing every installed pack as enabled.
     std::string enabledShader;
+    int defaultSkin = -1;
     if (!mock) {
         const falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
         enabledShader = gameOptions.getString("shaderPack");
+        const int savedSkin = gameOptions.getInt("defaultSkin", -1);
+        defaultSkin = savedSkin >= -1 && savedSkin <= 17 ? savedSkin : -1;
     }
 #ifdef __ANDROID__
     // Android keeps downloaded version files apart from the player's options and saves.
@@ -265,7 +254,7 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
                   {"auth", {{"configured", auth_.configured() || mock}, {"status", "signedOut"}, {"message", ""}, {"error", nullptr}}},
                   {"account", nullptr},
                   {"game", {{"status", "unknown"}, {"phase", ""}, {"label", ""}, {"done", 0}, {"total", 0}, {"error", nullptr}, {"version", options_.gameVersion}, {"data", mock || usableGameData().has_value()}}},
-                  {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"darkTheme", !mock && loadConfig().value("darkTheme", false)}, {"fullscreen", false}, {"vsync", true}}},
+                  {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"darkTheme", !mock && loadConfig().value("darkTheme", false)}, {"fullscreen", false}, {"vsync", true}, {"defaultSkin", defaultSkin}}},
                   {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}}},
                   {"shaders", {{"dir", narrow(shaderpacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", enabledShader}}}};
 }
@@ -651,6 +640,17 @@ std::string App::handleMessage(const std::string& message) {
     }
     if (method == "setSetting") {
         const std::string key = stringParam(params, "key");
+        if (key == "defaultSkin" && params.contains("value") && params["value"].is_number_integer()) {
+            const int value = params["value"].get<int>();
+            if (value < -1 || value > 17) return fail("bad_setting", "Default skin must be Automatic or one of the 18 default skins.");
+            if (!options_.mock && options_.mockState.empty()) {
+                falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
+                gameOptions.set("defaultSkin", value);
+                if (!gameOptions.save(clientGameDir() / "falcon_options.txt")) return fail("disk", "Could not save the game's settings.");
+            }
+            mutate([&](json& s) { s["settings"]["defaultSkin"] = value; });
+            return ok();
+        }
         // Fullscreen and VSync are the game's own options: the switches write its falcon_options.txt, which it reads when it starts.
         if ((key == "fullscreen" || key == "vsync") && params.contains("value") && params["value"].is_boolean()) {
             const bool value = params["value"].get<bool>();
@@ -720,9 +720,12 @@ void App::readGameOptions() {
     if (options_.mock || !options_.mockState.empty()) return;
     const falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
     const bool fullscreen = gameOptions.getBool("fullscreen", false), vsync = gameOptions.getBool("enableVsync", true);
+    const int savedSkin = gameOptions.getInt("defaultSkin", -1);
+    const int defaultSkin = savedSkin >= -1 && savedSkin <= 17 ? savedSkin : -1;
     mutate([&](json& s) {
         s["settings"]["fullscreen"] = fullscreen;
         s["settings"]["vsync"] = vsync;
+        s["settings"]["defaultSkin"] = defaultSkin;
     });
 }
 
@@ -786,6 +789,10 @@ void App::beginBoot() {
             const bool dataFound = usableGameData().has_value();
             logLine("the account was checked less than a day ago: going straight to the home screen");
             avatar_ = account.value("avatar", std::string());
+            if (avatar_.empty()) {
+                avatar_ = steveAvatar();
+                account["avatar"] = avatar_;
+            }
             mutate([&](json& s) {
                 s["phase"] = "home";
                 s["auth"]["status"] = "signedIn";

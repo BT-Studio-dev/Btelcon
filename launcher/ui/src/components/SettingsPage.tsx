@@ -4,6 +4,9 @@ import { Folder, SignOut } from '../icons';
 import type { LauncherState } from '../types';
 import { Avatar } from './Avatar';
 
+const skinNames = ['Automatic', 'Alex (slim)', 'Ari (slim)', 'Efe (slim)', 'Kai (slim)', 'Makena (slim)', 'Noor (slim)', 'Steve (slim)', 'Sunny (slim)', 'Zuri (slim)',
+  'Alex (wide)', 'Ari (wide)', 'Efe (wide)', 'Kai (wide)', 'Makena (wide)', 'Noor (wide)', 'Steve (wide)', 'Sunny (wide)', 'Zuri (wide)'];
+
 function Row({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <div className="setting">
@@ -88,6 +91,15 @@ export function SettingsPage({ state }: { state: LauncherState }) {
           </div>
         </section>
       )}
+
+      <section className="card">
+        <h2>Skin</h2>
+        <Row title="Default skin" description="Choose a Minecraft default skin for the local player. Automatic uses the account skin when one is available.">
+          <select className="select" aria-label="Default skin" value={state.settings.defaultSkin ?? -1} onChange={(event) => void call('setSetting', { key: 'defaultSkin', value: Number(event.target.value) })}>
+            {skinNames.map((name, index) => <option key={name} value={index - 1}>{name}</option>)}
+          </select>
+        </Row>
+      </section>
 
       <section className="card">
         <h2>About</h2>

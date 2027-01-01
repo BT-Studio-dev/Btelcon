@@ -2,9 +2,11 @@
 #include "falcon/util/log.hpp"
 
 #include "falcon/game/options_video_screens.hpp"
+#include "falcon/render/player_body.hpp"
 #include "falcon/util/text_util.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -40,6 +42,15 @@ void SkinCustomizationScreen::addOptions() {
                                  services_.options.mainHandRight ? 1 : 0, kSmallWidth,
                                  [this](int i) { services_.options.mainHandRight = i == 1; }));
     for (std::size_t i = 0; i < widgets.size(); i += 2) addPair(std::move(widgets[i]), std::move(widgets[i + 1]));
+    std::vector<std::string> skinNames = {"Automatic"};
+    for (int i = 0; i < 18; ++i) {
+        std::string name = defaultSkinName(i);
+        name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        skinNames.push_back(name + (i < 9 ? " (slim)" : " (wide)"));
+    }
+    addBig(makeChoice("Default skin", std::move(skinNames), services_.options.defaultSkin + 1, kBigWidth, [this](int i) {
+        services_.options.defaultSkin = i - 1;
+    }));
 }
 
 // ---- Chat Settings --------------------------------------------------------------------------

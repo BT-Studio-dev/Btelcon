@@ -3,6 +3,7 @@
 #include "falcon/render/async_cull.hpp"
 
 #include "falcon/render/entity_model.hpp"
+#include "falcon/render/player_body.hpp"
 #include "falcon/render/world_renderer.hpp"
 #include "falcon/util/log.hpp"
 #include "falcon/world/enchantments.hpp"
@@ -244,7 +245,7 @@ std::vector<BoxFace> boxFaces(double u, double v, double x, double y, double z, 
 Matrix4f itemTransformMatrix(const DisplayTransform& t) { return applyTransform(t, false).toFloat(); }
 
 HandRenderer::HandRenderer(const ResourceManager& resources, BlockModels& models, ItemIcons& icons)
-    : models_(models), icons_(icons), armShader_("hand", kArmVertex, kArmFragment) {
+    : models_(models), icons_(icons), resources_(&resources), armShader_("hand", kArmVertex, kArmFragment) {
     uProj_ = armShader_.uniform("uProj");
     uLight_ = armShader_.uniform("uLight");
     uSkin_ = armShader_.uniform("uSkin");
@@ -279,6 +280,38 @@ HandRenderer::HandRenderer(const ResourceManager& resources, BlockModels& models
     gl::EnableVertexAttribArray(2);
     gl::VertexAttribPointer(2, 1, gl::FLOAT, 0, sizeof(ArmVertex), reinterpret_cast<const void*>(5 * sizeof(float)));
     gl::BindVertexArray(0);
+}
+
+void HandRenderer::setSkin(const Image& skin, bool slim) {
+    accountSkin_ = skin;
+    hasAccountSkin_ = true;
+    accountSlim_ = slim;
+    if (defaultSkin_ < 0) {
+        skin_ = Texture2D(skin, FilterMode::Nearest);
+        slim_ = slim;
+    }
+}
+
+void HandRenderer::setDefaultSkin(int index) {
+    index = std::clamp(index, -1, 17);
+    if (index == defaultSkin_) return;
+    defaultSkin_ = index;
+    const auto useDefault = [&](int skinIndex) {
+        if (resources_ == nullptr) return;
+        const auto bytes = resources_->readBytes(ResourceLocation("minecraft", defaultSkinPath(skinIndex)));
+        if (auto image = bytes ? decodePng(*bytes) : std::nullopt) {
+            skin_ = Texture2D(*image, FilterMode::Nearest);
+            slim_ = skinIndex < 9;
+        }
+    };
+    if (index >= 0) {
+        useDefault(index);
+    } else if (hasAccountSkin_) {
+        skin_ = Texture2D(accountSkin_, FilterMode::Nearest);
+        slim_ = accountSlim_;
+    } else {
+        useDefault(15);  // wide Steve
+    }
 }
 
 HandRenderer::~HandRenderer() {

@@ -2,6 +2,7 @@
 #include "native_ui.hpp"
 
 #include "art.hpp"
+#include "../avatar.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -355,22 +356,14 @@ struct Views {
     }
 
     NodePtr avatar(const json& account, float size) const {
-        const std::string uri = str(account, "avatar");
-        NodePtr n = box(uri.empty() ? "span.avatar-fallback" : "img.avatar-img");
+        const std::string uri = str(account, "avatar").empty() ? steveAvatar() : str(account, "avatar");
+        NodePtr n = box("img.avatar-img");
         n->width = n->height = size;
         n->shrink = 0;
         const float radius = std::round(size * 0.18f);
         frame(*n, kPanel2, radius);
-        if (!uri.empty()) {
-            const sk::Image* picture = ui.picture(uri);
-            n->draw = [picture, radius](Painter& p, const Box& b) { p.image(picture, {std::round(b.x), std::round(b.y), b.w, b.h}, radius, true, false); };
-        } else {
-            std::string initials = str(account, "name").substr(0, 2);
-            for (char& c : initials) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            n->align = Align::Center;
-            n->justify = Justify::Center;
-            n->add(text("", initials, font(std::round(size * 0.38f), kText, 800, 0.5f)));
-        }
+        const sk::Image* picture = ui.picture(uri);
+        n->draw = [picture, radius](Painter& p, const Box& b) { p.image(picture, {std::round(b.x), std::round(b.y), b.w, b.h}, radius, true, false); };
         return n;
     }
 
@@ -806,6 +799,18 @@ struct Views {
             who->add(settingText(str(account, "name"), flag(account, "offline") ? "Local offline profile · offline-mode servers" : "Signed in with Microsoft"));
             n->add(settingCard("Account", rows(settingRow(std::move(who), with(row("div.setting-control"), button("signOut", {Danger, Small}, kSignOut, flag(account, "offline") ? "Remove offline profile" : "Sign out", calling("signOut")))))));
         }
+        static const char* const kSkinNames[19] = {"Automatic", "Alex (slim)", "Ari (slim)", "Efe (slim)", "Kai (slim)", "Makena (slim)", "Noor (slim)", "Steve (slim)", "Sunny (slim)", "Zuri (slim)",
+                                                   "Alex (wide)", "Ari (wide)", "Efe (wide)", "Kai (wide)", "Makena (wide)", "Noor (wide)", "Steve (wide)", "Sunny (wide)", "Zuri (wide)"};
+        const int savedSkin = values.contains("defaultSkin") && values["defaultSkin"].is_number() ? static_cast<int>(num(values, "defaultSkin")) : -1;
+        const int skinPosition = std::clamp(savedSkin + 1, 0, 18);
+        const auto skinSetting = [&](int delta) {
+            return calling("setSetting", {{"key", "defaultSkin"}, {"value", (skinPosition + delta + 19) % 19 - 1}});
+        };
+        NodePtr skinButtons = row("div.setting-control", 6);
+        skinButtons->add(button("previousSkin", {Plain, Small}, nullptr, "\xC2\xAB", skinSetting(-1)));
+        skinButtons->add(text("span.muted", kSkinNames[skinPosition], font(13, kText2, 600)));
+        skinButtons->add(button("nextSkin", {Plain, Small}, nullptr, "\xC2\xBB", skinSetting(1)));
+        n->add(settingCard("Skin", rows(settingRow(settingText("Default skin", "Choose a Minecraft default skin for the local player. Automatic uses the account skin when one is available."), std::move(skinButtons)))));
         NodePtr version = text("span.muted", "Minecraft \037" + str(app, "gameVersion"), font(14, kMuted));
         n->add(settingCard("About", rows(settingRow(settingText("Falcon Launcher", "Version " + str(app, "version") + (flag(app, "mock") ? " \xc2\xb7 demo mode" : "")), std::move(version)))));
         return n;

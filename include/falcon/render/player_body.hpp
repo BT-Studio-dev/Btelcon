@@ -16,6 +16,10 @@ namespace falcon {
 
 class ResourceManager;
 
+// Minecraft's default skins, in PlayerSkin.DEFAULT_SKINS order. Valid indices are 0-8 (slim) and 9-17 (wide).
+[[nodiscard]] const char* defaultSkinName(int index);
+[[nodiscard]] std::string defaultSkinPath(int index);
+
 // How an arm is held: by what is in the hand and what the player is doing with it.
 enum class ArmPose : std::uint8_t { Empty, Item, Block, BowAndArrow, ThrowTrident, Spyglass, TootHorn, Brush, CrossbowHold, CrossbowCharge, Eating, Drinking };
 

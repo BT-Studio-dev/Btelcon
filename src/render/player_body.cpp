@@ -32,6 +32,16 @@ void copyPose(EntityPart& dst, const EntityPart& whole) {
 
 }  // namespace
 
+const char* defaultSkinName(int index) {
+    static constexpr const char* kNames[9] = {"alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"};
+    return index >= 0 && index <= 17 ? kNames[index % 9] : nullptr;
+}
+
+std::string defaultSkinPath(int index) {
+    const char* name = defaultSkinName(index);
+    return name == nullptr ? std::string() : std::string("textures/entity/player/") + (index < 9 ? "slim/" : "wide/") + name + ".png";
+}
+
 std::unique_ptr<PlayerBodyRenderer> PlayerBodyRenderer::create(const ResourceManager& resources, const std::filesystem::path& dir, std::string& error) {
     auto out = std::unique_ptr<PlayerBodyRenderer>(new PlayerBodyRenderer());
     auto model = loadEntityModel(dir, "minecraft:player#main", error);
@@ -117,10 +127,9 @@ const Texture2D& PlayerBodyRenderer::skinTexture(int index) {
     if (index < 0 || index > 17) return skin_;
     auto it = skins_.find(index);
     if (it == skins_.end()) {
-        static const char* const kNames[9] = {"alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"};
         std::unique_ptr<Texture2D> texture;
         if (resources_ != nullptr) {
-            const std::string path = std::string("textures/entity/player/") + (index < 9 ? "slim/" : "wide/") + kNames[index % 9] + ".png";
+            const std::string path = defaultSkinPath(index);
             const auto bytes = resources_->readBytes(ResourceLocation("minecraft", path));
             if (const auto image = bytes ? decodePng(*bytes) : std::nullopt) texture = std::make_unique<Texture2D>(*image, FilterMode::Nearest);
         }

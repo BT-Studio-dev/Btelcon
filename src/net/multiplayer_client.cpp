@@ -26,7 +26,7 @@ bool netLogging() {
     return on;
 }
 
-constexpr int kProtocolVersion = 777;  // Minecraft 26.3
+constexpr int kProtocolVersion = 778;  // Minecraft 26.4
 
 // What the connection ends with when the server required a pack that could not be put on (the game says multiplayer.requiredTexturePrompt.disconnect
 // there, and the words below are what is said when the language has no line for it).

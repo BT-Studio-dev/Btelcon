@@ -363,6 +363,14 @@ void test_avatar() {
     }
     if (px != nullptr) stbi_image_free(px);
 
+    const std::string fallback = steveAvatar();
+    CHECK(fallback.rfind(prefix, 0) == 0);
+    const std::string fallbackBytes = decode64(fallback.substr(prefix.size()));
+    int fallbackW = 0, fallbackH = 0, fallbackChannels = 0;
+    unsigned char* fallbackPx = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(fallbackBytes.data()), static_cast<int>(fallbackBytes.size()), &fallbackW, &fallbackH, &fallbackChannels, 4);
+    CHECK(fallbackPx != nullptr && fallbackW == 96 && fallbackH == 96);
+    if (fallbackPx != nullptr) stbi_image_free(fallbackPx);
+
     CHECK(avatarFromSkin("not a png").empty() && avatarFromSkin("").empty());
     // a picture that is not a skin (wrong shape) gives nothing
     std::vector<unsigned char> square(20 * 20 * 4, 255);
@@ -842,6 +850,13 @@ void test_messages() {
     // nobody is signed in yet: launching is refused before anything happens
     CHECK(parse(app.handleMessage(R"({"id":5,"method":"launch"})"))["error"]["code"] == "not_signed_in");
     CHECK(parse(app.handleMessage(R"({"id":6,"method":"setSetting","params":{"key":"nonsense","value":1}})"))["error"]["code"] == "bad_setting");
+    CHECK(initial["settings"]["defaultSkin"].get<int>() == -1);
+    const json skin = json{{"id", 20}, {"method", "setSetting"}, {"params", {{"key", "defaultSkin"}, {"value", 0}}}};
+    CHECK(parse(app.handleMessage(skin.dump()))["ok"].get<bool>());
+    CHECK(parse(app.stateJson())["settings"]["defaultSkin"].get<int>() == 0);
+    const json invalidSkin = json{{"id", 21}, {"method", "setSetting"}, {"params", {{"key", "defaultSkin"}, {"value", 18}}}};
+    CHECK(!parse(app.handleMessage(invalidSkin.dump()))["ok"].get<bool>());
+    CHECK(parse(app.stateJson())["settings"]["defaultSkin"].get<int>() == 0);
     (void)app.handleMessage(R"({"id":7,"method":"quit"})");
     CHECK(events.quit);
 }

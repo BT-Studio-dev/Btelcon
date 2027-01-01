@@ -335,7 +335,7 @@ struct RemoteHandler {
     std::function<void(const std::string&)> disconnect;
 };
 
-// The multiplayer protocol (26.3, protocol 777) as a client of a server that runs with online-mode=false: handshake, login, configuration, play. It keeps what the
+// The multiplayer protocol (26.4, protocol 778) as a client of a server that runs with online-mode=false: handshake, login, configuration, play. It keeps what the
 // server tells about the other players, the player list and the teams, and hands the world's part to a RemoteHandler.
 class MultiplayerClient {
 public:

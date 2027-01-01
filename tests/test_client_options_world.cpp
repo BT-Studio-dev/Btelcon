@@ -12,7 +12,7 @@ void test_modest_pc() {
 
 void test_game_options_round_trip() {
     falcon::GameOptions defaults;
-    CHECK(defaults.modelParts[0] && defaults.mainHandRight && defaults.chatColors && defaults.bobView);
+    CHECK(defaults.modelParts[0] && defaults.mainHandRight && defaults.chatColors && defaults.bobView && defaults.defaultSkin == -1);
     CHECK(defaults.textBackgroundOpacity == 0.5 && defaults.chatHeightUnfocused == 0.4375 && defaults.glintStrength == 0.75);
     CHECK(defaults.sharePresence == falcon::PresenceSharing::All && !defaults.highContrast && defaults.menuBackgroundBlurriness == 5);
 
@@ -21,6 +21,7 @@ void test_game_options_round_trip() {
     changed.chatVisibility = falcon::ChatVisibility::Hidden;
     changed.modelParts[6] = false;
     changed.mainHandRight = false;
+    changed.defaultSkin = 9;
     changed.chatDelay = 1.5;
     changed.panoramaSpeed = 0.25;
     changed.resourcePacks = {"vanilla", "high_contrast", "file/My Pack.zip"};
@@ -32,16 +33,16 @@ void test_game_options_round_trip() {
     falcon::GameOptions back;
     back.load(falcon::OptionsFile::parse(file.toString()));
     CHECK(back.fov == 95 && back.chatVisibility == falcon::ChatVisibility::Hidden && !back.modelParts[6] && back.modelParts[0]);
-    CHECK(!back.mainHandRight && near(static_cast<float>(back.chatDelay), 1.5f) && near(static_cast<float>(back.panoramaSpeed), 0.25f));
+    CHECK(!back.mainHandRight && back.defaultSkin == 9 && near(static_cast<float>(back.chatDelay), 1.5f) && near(static_cast<float>(back.panoramaSpeed), 0.25f));
     CHECK((back.resourcePacks == std::vector<std::string>{"vanilla", "high_contrast", "file/My Pack.zip"}));
     CHECK(back.audioDevice == "Speakers (Realtek)" && near(static_cast<float>(back.volume(falcon::SoundSource::Music)), 0.3f));
 
     // Damaged values keep the defaults instead of breaking anything.
     falcon::GameOptions safe;
-    safe.load(falcon::OptionsFile::parse("fov:9999\nchatVisibility:7\nchatDelay:-3\nglintSpeed:abc\nmainHand:left\nlang:\n"));
+    safe.load(falcon::OptionsFile::parse("fov:9999\nchatVisibility:7\nchatDelay:-3\nglintSpeed:abc\nmainHand:left\ndefaultSkin:99\nlang:\n"));
     CHECK(safe.language == "en_us");  // an empty language code keeps English
     CHECK(safe.fov == 110 && safe.chatVisibility == falcon::ChatVisibility::Full && safe.chatDelay == 0.0);
-    CHECK(safe.glintSpeed == 0.5 && !safe.mainHandRight);
+    CHECK(safe.glintSpeed == 0.5 && !safe.mainHandRight && safe.defaultSkin == -1);
 }
 
 void test_select_world_layout() {

@@ -67,6 +67,22 @@ std::string avatarFromFace(const unsigned char* rgba8x8, int scale) {
     return "data:image/png;base64," + base64(png);
 }
 
+std::string steveAvatar() {
+    static const std::string cached = [] {
+        const unsigned char palette[][4] = {{70, 43, 26, 255}, {96, 60, 35, 255}, {198, 134, 98, 255}, {176, 114, 82, 255},
+                                            {250, 250, 250, 255}, {64, 60, 150, 255}, {120, 70, 60, 255}, {94, 58, 40, 255}};
+        enum { H, h, S, s, W, B, M, D };
+        const int face[8][8] = {{H, h, H, H, H, H, h, H}, {H, H, H, h, H, H, H, H}, {H, S, S, S, S, S, S, H}, {S, S, S, S, S, S, S, S},
+                                {S, W, B, S, S, B, W, S}, {S, S, S, s, s, S, S, S}, {S, D, M, M, M, M, D, S}, {S, D, D, D, D, D, D, S}};
+        unsigned char rgba[8 * 8 * 4];
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 8; ++x) std::copy(palette[face[y][x]], palette[face[y][x]] + 4, rgba + (y * 8 + x) * 4);
+        }
+        return avatarFromFace(rgba);
+    }();
+    return cached;
+}
+
 std::string avatarFromSkin(const std::string& skinPng, int scale) {
     int w = 0, h = 0, channels = 0;
     unsigned char* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(skinPng.data()), static_cast<int>(skinPng.size()), &w, &h, &channels, 4);
