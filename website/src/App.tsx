@@ -1,6 +1,7 @@
 import { DOCS, LICENSE, README, REPO, VERSION, downloadUrl, downloads, memory, memoryRatio, platforms, startup } from './data';
 import { Download, GitHub } from './icons';
 import { Hero } from './Hero';
+import { MusicToggle } from './MusicToggle';
 import { Client } from './sections/Client';
 import { DownloadBand } from './sections/Download';
 import { Features } from './sections/Features';
@@ -31,6 +32,7 @@ function Nav() {
         </nav>
 
         <div className="nav-actions">
+          <MusicToggle />
           <ThemeToggle />
           <a className="nav-gh" href={REPO} target="_blank" rel="noreferrer" aria-label="Btelcon on GitHub">
             <GitHub />

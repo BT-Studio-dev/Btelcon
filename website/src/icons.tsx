@@ -1,4 +1,4 @@
-// The only icons on the page: an arrow, a download arrow, the GitHub mark and the theme switch. Drawn square, one stroke width.
+// The only icons on the page: an arrow, a download arrow, the GitHub mark, the theme switch and the music note. Drawn square, one stroke width.
 
 export function Arrow() {
   return (
@@ -29,6 +29,16 @@ export function Theme() {
     <svg className="ico" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
       <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="1.5" />
       <path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function Music() {
+  return (
+    <svg className="ico" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+      <path d="M6 11.5V3.5l7-1.5v8" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="4" cy="12" r="2" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="11" cy="10" r="2" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
 }

@@ -295,7 +295,8 @@ details summary::-webkit-details-marker {
   gap: 12px;
 }
 
-.theme-toggle {
+.theme-toggle,
+.music-toggle {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -309,9 +310,29 @@ details summary::-webkit-details-marker {
   cursor: pointer;
 }
 
-.theme-toggle:hover {
+.theme-toggle:hover,
+.music-toggle:hover {
   border-color: var(--text);
   color: var(--text);
+}
+
+.music-toggle[aria-pressed='true'] {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+/* Opt-in music: the 4K light wallpaper becomes a faint, fixed backdrop in every theme while the 8 minutes play. */
+.music-cover {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: url('/wallpaper-light-4k.jpg') center / cover no-repeat;
+  opacity: 0.18;
+  pointer-events: none;
+}
+
+:root[data-theme='light'] .music-cover {
+  opacity: 0.12;
 }
 
 .nav-gh {
@@ -1172,11 +1193,13 @@ details summary::-webkit-details-marker {
   }
 
   .nav-actions .btn-sm span,
-  .theme-toggle span {
+  .theme-toggle span,
+  .music-toggle span {
     display: none;
   }
 
-  .theme-toggle {
+  .theme-toggle,
+  .music-toggle {
     width: 36px;
     padding: 0;
     justify-content: center;
