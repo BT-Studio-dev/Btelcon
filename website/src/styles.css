@@ -1,4 +1,5 @@
-/* Btelcon's site: flat, dark, red on black. No gradients, no shadows, no glass, no motion beyond hover colour. */
+/* Btelcon's site: flat, red on black by default, with light and OLED themes. No gradients, no shadows, no glass,
+   no motion beyond hover colour. Every colour is a variable here, so a theme is only a set of overrides. */
 
 :root {
   --bg: #08090b;
@@ -11,11 +12,48 @@
   --red: #f0392f;
   --red-hi: #ff5a50;
   --red-ink: #0a0a0a;
+  --frame: #000;
+  --track: #4a4d55;
   --radius: 0;
   --sans: 'Geist Variable', 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
   --pad: clamp(16px, 4vw, 32px);
   --max: 1200px;
+  color-scheme: dark;
+}
+
+/* Light: the same flat palette inverted. The screenshot frames stay dark because those are pictures of the game;
+   the red is darkened for contrast on white, and its hover state is darker still, not lighter as on black. */
+:root[data-theme='light'] {
+  --bg: #f7f8fa;
+  --bg-2: #eceef2;
+  --line: #d9dce2;
+  --line-2: #c2c6cf;
+  --text: #14161b;
+  --muted: #4d525d;
+  --dim: #717680;
+  --red: #d52a20;
+  --red-hi: #a81d15;
+  --red-ink: #ffffff;
+  --frame: #0a0a0a;
+  --track: #c3c7d0;
+  color-scheme: light;
+}
+
+/* OLED: true black everywhere, so pixels that are not lit draw no power. Dimmer ink and red reduce glare and burn-in. */
+:root[data-theme='oled'] {
+  --bg: #000000;
+  --bg-2: #000000;
+  --line: #111111;
+  --line-2: #232323;
+  --text: #e6e6e6;
+  --muted: #9296a0;
+  --dim: #666a72;
+  --red: #e03027;
+  --red-hi: #f04a40;
+  --red-ink: #000000;
+  --frame: #000000;
+  --track: #2a2a2a;
   color-scheme: dark;
 }
 
@@ -257,6 +295,25 @@ details summary::-webkit-details-marker {
   gap: 12px;
 }
 
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
 .nav-gh {
   display: inline-flex;
   align-items: center;
@@ -336,7 +393,7 @@ details summary::-webkit-details-marker {
 .framed {
   margin-top: clamp(40px, 6vw, 64px);
   border: 1px solid var(--line-2);
-  background: #000;
+  background: var(--frame);
 }
 
 .window-bar {
@@ -524,7 +581,7 @@ details summary::-webkit-details-marker {
 
 .shot {
   border: 1px solid var(--line-2);
-  background: #000;
+  background: var(--frame);
 }
 
 .shot img {
@@ -591,7 +648,7 @@ details summary::-webkit-details-marker {
 .bar-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: #4a4d55;
+  background: var(--track);
 }
 
 .bar-fill.falcon {
@@ -1099,8 +1156,15 @@ details summary::-webkit-details-marker {
     flex: 1 1 100%;
   }
 
-  .nav-actions .btn-sm span {
+  .nav-actions .btn-sm span,
+  .theme-toggle span {
     display: none;
+  }
+
+  .theme-toggle {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
   }
 
   .footer-grid {

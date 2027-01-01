@@ -7,6 +7,7 @@ import { Features } from './sections/Features';
 import { Faq, Start, Status } from './sections/Info';
 import { Performance } from './sections/Performance';
 import { Releases } from './sections/Releases';
+import { ThemeToggle } from './ThemeToggle';
 import { Screens } from './sections/Screens';
 
 const win = downloads[0];
@@ -30,6 +31,7 @@ function Nav() {
         </nav>
 
         <div className="nav-actions">
+          <ThemeToggle />
           <a className="nav-gh" href={REPO} target="_blank" rel="noreferrer" aria-label="Btelcon on GitHub">
             <GitHub />
           </a>
