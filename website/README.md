@@ -22,5 +22,5 @@ vercel deploy --prod --scope work-a277
 - `src/styles.css`: all of the styling. The palette is the site's own: night black (`#08090b`), frost white (`#ededed`), the red of the mark (`#f0392f`),
   and gold only on annotations (section numbers, the `PREVIEW` flag, the `Latest` badge). Square corners, no shadows, no glass. Type is Geist and Geist Mono,
   loaded from `@fontsource-variable`; there are no animation libraries.
-- `public/`: the client icon (`falcon.png`, kept under its published name) and four screenshots of the client itself.
+- `public/`: the Btelcon mark (`btelcon.png`, a copy of `launcher/assets/btelcon_icon.png`, used for the favicon and the brand in the nav and footer), the client's own `falcon.png` kept under its published name, and four screenshots of the client itself.
 - `vercel.json`: build settings and headers. In the Vercel project the root directory is `website`.

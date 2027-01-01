@@ -16,7 +16,7 @@ function Nav() {
     <header className="nav">
       <div className="container nav-inner">
         <a className="brand" href="#top" aria-label="Btelcon, back to the top">
-          <img src="/falcon.png" alt="" width="24" height="24" />
+          <img src="/btelcon.png" alt="" width="24" height="24" />
           <span>Btelcon</span>
         </a>
 
@@ -71,7 +71,7 @@ function Footer() {
       <div className="container footer-grid">
         <div className="footer-brand">
           <a className="brand" href="#top">
-            <img src="/falcon.png" alt="" width="24" height="24" />
+            <img src="/btelcon.png" alt="" width="24" height="24" />
             <span>Btelcon</span>
           </a>
           <p>A Minecraft: Java Edition 26.4 client for {platforms.join(', ')}, rebuilt in C++, with its source on GitHub.</p>
