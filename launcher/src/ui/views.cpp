@@ -1299,7 +1299,8 @@ struct Views {
         if (!ui.shadersLoading_ && online && static_cast<int>(ui.shaderHits_.size()) < ui.shaderTotal_) {
             NodePtr more = buttonRow(14);
             more->justify = Justify::Center;
-            more->add(button("moreShaders", {Plain}, nullptr, "Show more", [target] { target->searchShaders(); }));
+            const int offset = static_cast<int>(ui.shaderHits_.size());
+            more->add(button("moreShaders", {Plain}, nullptr, "Show more", [target, offset] { target->searchShaders(offset); }));
             stack->add(std::move(more));
         }
         n->add(std::move(stack));

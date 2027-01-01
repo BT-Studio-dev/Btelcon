@@ -13,9 +13,9 @@ const loaders = [
   { value: 'quilt', label: 'Quilt' },
 ];
 
-function ModCard({ hit, state, onInstall, failure }: { hit: ModHit; state: LauncherState; onInstall: (hit: ModHit) => void; failure?: string }) {
+function ModCard({ hit, state, onInstall, failure, pending }: { hit: ModHit; state: LauncherState; onInstall: (hit: ModHit) => void; failure?: string; pending?: boolean }) {
   const installed = state.mods.installed[hit.projectId];
-  const busy = state.mods.busy[hit.projectId];
+  const busy = pending || state.mods.busy[hit.projectId];
   return (
     <li className="mod">
       {hit.icon ? (
@@ -45,7 +45,7 @@ function ModCard({ hit, state, onInstall, failure }: { hit: ModHit; state: Launc
       </div>
       <div className="mod-action">
         {busy ? (
-          <button className="btn small" disabled title={busy}>
+          <button className="btn small" disabled title={typeof busy === 'string' ? busy : 'Installing…'}>
             <Spinner size={14} /> Installing
           </button>
         ) : installed ? (
@@ -89,6 +89,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ code?: string; message?: string } | null>(null);
   const [failures, setFailures] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<Record<string, boolean>>({});
   const latest = useRef(0);
 
   const search = useCallback((query: string, loaderValue: string, offset: number) => {
@@ -116,12 +117,26 @@ export function ModsPage({ state }: { state: LauncherState }) {
   }, [text, loader, search]);
 
   const install = (hit: ModHit) => {
+    // Mark it before the native side answers, so a second click cannot produce "already being installed".
+    if (pending[hit.projectId] || state.mods.busy[hit.projectId]) return;
     setFailures((previous) => {
       const rest = { ...previous };
       delete rest[hit.projectId];
       return rest;
     });
-    call('installMod', { projectId: hit.projectId, title: hit.title, loader }).catch((reason: Error) => setFailures((previous) => ({ ...previous, [hit.projectId]: reason.message })));
+    setPending((previous) => ({ ...previous, [hit.projectId]: true }));
+    const clear = () =>
+      setPending((previous) => {
+        const rest = { ...previous };
+        delete rest[hit.projectId];
+        return rest;
+      });
+    call('installMod', { projectId: hit.projectId, title: hit.title, loader })
+      .then(clear)
+      .catch((reason: Error) => {
+        clear();
+        setFailures((previous) => ({ ...previous, [hit.projectId]: reason.message }));
+      });
   };
 
   const more = hits.length < total;
@@ -165,7 +180,7 @@ export function ModsPage({ state }: { state: LauncherState }) {
         {hits.length > 0 && (
           <ul className="content-list">
             {hits.map((hit) => (
-              <ModCard key={hit.projectId} hit={hit} state={state} onInstall={install} failure={failures[hit.projectId]} />
+              <ModCard key={hit.projectId} hit={hit} state={state} onInstall={install} failure={failures[hit.projectId]} pending={pending[hit.projectId]} />
             ))}
           </ul>
         )}

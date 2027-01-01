@@ -93,16 +93,23 @@ private:
     void applyMockState(const std::string& which);
 
     // The Mods tab: its own worker, so that a search or a download never waits for (or holds up) the game's own jobs.
-    void enqueueMods(std::function<void()> task);
+    // Every queued job carries the id of the message that asked for it, so a dropped or failed job still
+    // answers instead of leaving the page's spinner (or an "already being installed" busy flag) stuck.
+    struct ModsTask {
+        std::function<void()> work;
+        nlohmann::json id;
+        std::function<void()> cleanup;  // called if the job never runs or throws
+    };
+    void enqueueMods(std::function<void()> task, const nlohmann::json& id = {}, std::function<void()> cleanup = {});
     void modsLoop();
     void answerLater(const nlohmann::json& id, bool ok, const nlohmann::json& resultOrError);
     void searchModsTask(const nlohmann::json& id, int generation, std::string text, std::string loader, int offset);
     void installModTask(const nlohmann::json& id, std::string projectId, std::string title, std::string loader);
     // Shader packs
-    void searchShadersTask(const nlohmann::json& id, std::string text);
+    void searchShadersTask(const nlohmann::json& id, int generation, std::string text, int offset);
     void installShaderTask(const nlohmann::json& id, std::string projectId, std::string title);
     void removeShaderTask(const nlohmann::json& id, std::string packId);
-    [[nodiscard]] nlohmann::json mockShaderSearch(const std::string& text) const;
+    [[nodiscard]] nlohmann::json mockShaderSearch(const std::string& text, int offset, int limit) const;
     [[nodiscard]] nlohmann::json loadInstalledMods() const;
     [[nodiscard]] nlohmann::json loadInstalledShaders() const;
     [[nodiscard]] std::filesystem::path modsDir() const;
@@ -146,11 +153,12 @@ private:
 
     std::mutex modsMutex_;
     std::condition_variable modsWake_;
-    std::deque<std::function<void()>> modsQueue_;
+    std::deque<ModsTask> modsQueue_;
     std::thread modsThread_;
     bool modsStop_ = false;           // (guarded by modsMutex_)
     std::atomic<int> modsPending_{0};  // tasks queued or running
     std::atomic<int> modsSearchGeneration_{0};
+    std::atomic<int> shadersSearchGeneration_{0};
     std::atomic<bool> modsCancel_{false};
 };
 

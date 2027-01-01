@@ -533,7 +533,7 @@ std::string App::handleMessage(const std::string& message) {
         const std::string loader = stringParam(params, "loader");
         const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
         const int generation = ++modsSearchGeneration_;
-        enqueueMods([this, id, generation, text, loader, offset] { searchModsTask(id, generation, text, loader, offset); });
+        enqueueMods([this, id, generation, text, loader, offset] { searchModsTask(id, generation, text, loader, offset); }, id);
         return {};  // (the answer comes through hooks_.emit when the network has answered)
     }
     if (method == "installMod") {
@@ -546,12 +546,15 @@ std::string App::handleMessage(const std::string& message) {
         const std::string title = stringParam(params, "title").substr(0, 200);
         const std::string loader = stringParam(params, "loader");
         mutate([&](json& s) { s["mods"]["busy"][projectId] = "Looking for the file…"; });
-        enqueueMods([this, id, projectId, title, loader] { installModTask(id, projectId, title, loader); });
+        enqueueMods([this, id, projectId, title, loader] { installModTask(id, projectId, title, loader); }, id,
+                    [this, projectId] { mutate([&](json& s) { s["mods"]["busy"].erase(projectId); }); });
         return {};
     }
     if (method == "searchShaders") {
         const std::string text = stringParam(params, "query");
-        enqueueMods([this, id, text] { searchShadersTask(id, text); });
+        const int offset = params.is_object() && params.contains("offset") && params["offset"].is_number_integer() ? std::max(0, params["offset"].get<int>()) : 0;
+        const int generation = ++shadersSearchGeneration_;
+        enqueueMods([this, id, generation, text, offset] { searchShadersTask(id, generation, text, offset); }, id);
         return {};  // (the answer comes through hooks_.emit when the network has answered)
     }
     if (method == "installShader") {
@@ -563,7 +566,8 @@ std::string App::handleMessage(const std::string& message) {
         }
         const std::string title = stringParam(params, "title").substr(0, 200);
         mutate([&](json& s) { s["shaders"]["busy"][projectId] = "Downloading…"; });
-        enqueueMods([this, id, projectId, title] { installShaderTask(id, projectId, title); });
+        enqueueMods([this, id, projectId, title] { installShaderTask(id, projectId, title); }, id,
+                    [this, projectId] { mutate([&](json& s) { s["shaders"]["busy"].erase(projectId); }); });
         return {};
     }
     if (method == "enableShader") {
@@ -596,7 +600,7 @@ std::string App::handleMessage(const std::string& message) {
             options.set("shaderPack", std::string());
             options.save(clientGameDir() / "falcon_options.txt");
         }
-        enqueueMods([this, id, packId] { removeShaderTask(id, packId); });
+        enqueueMods([this, id, packId] { removeShaderTask(id, packId); }, id);
         return {};
     }
     if (method == "selectFolder") {
@@ -1571,38 +1575,62 @@ bool App::modsSleep(int milliseconds) {
     return !(modsCancel_.load() || stopping_.load());
 }
 
-void App::enqueueMods(std::function<void()> task) {
+void App::enqueueMods(std::function<void()> task, const json& id, std::function<void()> cleanup) {
     ++modsPending_;
+    bool dropped = false;
     {
         std::lock_guard<std::mutex> lock(modsMutex_);
         if (modsStop_) {
+            dropped = true;
             --modsPending_;
-            return;
+        } else {
+            modsQueue_.push_back({std::move(task), id, std::move(cleanup)});
+            if (!modsThread_.joinable()) modsThread_ = std::thread([this] { modsLoop(); });
         }
-        modsQueue_.push_back(std::move(task));
-        if (!modsThread_.joinable()) modsThread_ = std::thread([this] { modsLoop(); });
+    }
+    if (dropped) {
+        if (cleanup) cleanup();
+        return answerLater(id, false, errorJson(Error{"cancelled", "The launcher is closing."}));
     }
     modsWake_.notify_one();
 }
 
 void App::modsLoop() {
     for (;;) {
-        std::function<void()> task;
+        ModsTask task;
         {
             std::unique_lock<std::mutex> lock(modsMutex_);
             modsWake_.wait(lock, [this] { return modsStop_ || !modsQueue_.empty(); });
-            if (modsStop_) {  // (closing: what was still waiting is dropped)
-                modsPending_ -= static_cast<int>(modsQueue_.size());
+            if (modsStop_) {  // (closing: what was still waiting is dropped, but every caller gets an answer)
+                const std::deque<ModsTask> dropped = std::move(modsQueue_);
                 modsQueue_.clear();
+                modsPending_ -= static_cast<int>(dropped.size());
+                lock.unlock();
+                for (const ModsTask& waiting : dropped) {
+                    if (waiting.cleanup) waiting.cleanup();
+                    answerLater(waiting.id, false, errorJson(Error{"cancelled", "The launcher is closing."}));
+                }
                 return;
             }
             task = std::move(modsQueue_.front());
             modsQueue_.pop_front();
         }
         try {
-            task();
+            task.work();
         } catch (const std::exception& e) {
             logLine(std::string("a mods task failed: ") + e.what());
+            try {
+                if (task.cleanup) task.cleanup();
+            } catch (...) {
+            }
+            answerLater(task.id, false, errorJson(Error{"task_failed", "That request could not be completed. Try again."}));
+        } catch (...) {
+            logLine("a mods task failed with an unknown exception");
+            try {
+                if (task.cleanup) task.cleanup();
+            } catch (...) {
+            }
+            answerLater(task.id, false, errorJson(Error{"task_failed", "That request could not be completed. Try again."}));
         }
         --modsPending_;
     }
@@ -1620,7 +1648,7 @@ void App::searchModsTask(const json& id, int generation, std::string text, std::
     const auto superseded = [&] { return generation != modsSearchGeneration_.load() || stopping_.load(); };
     if (superseded()) return answerLater(id, true, json{{"superseded", true}});
     if (options_.mock || !options_.mockState.empty()) {
-        if (!modsSleep(450)) return;
+        if (!modsSleep(450)) return answerLater(id, true, json{{"superseded", true}});
         return answerLater(id, true, mockSearch(text, loader, offset));
     }
     ModQuery query;
@@ -1633,8 +1661,16 @@ void App::searchModsTask(const json& id, int generation, std::string text, std::
         const json installed = loadInstalledMods();
         mutate([&](json& s) { s["mods"]["installed"] = installed; });
     }
-    const auto page = modrinth_.search(query);
+    auto page = modrinth_.search(query);
     if (!page) return answerLater(id, false, errorJson(page.error));
+    // New game versions often have no mods filed under them yet. Rather than an empty "no mods found" page,
+    // look once without the version facet; the installed .jar is still chosen by version when installing.
+    if (page->hits.empty() && !query.gameVersion.empty()) {
+        ModQuery anyVersion = query;
+        anyVersion.gameVersion.clear();
+        const auto wider = modrinth_.search(anyVersion);
+        if (wider && !wider->hits.empty()) page = wider;
+    }
     if (superseded()) return answerLater(id, true, json{{"superseded", true}});
     std::vector<std::string> urls, fallbackUrls;
     for (const ModHit& hit : page->hits) {
@@ -1698,15 +1734,19 @@ void App::installModTask(const json& id, std::string projectId, std::string titl
 
 // Shader pack tasks ---------------------------------------------------------------
 
-void App::searchShadersTask(const json& id, std::string text) {
+void App::searchShadersTask(const json& id, int generation, std::string text, int offset) {
+    // As on the Mods page: a search the player has replaced must still answer, so no spinner is left waiting.
+    const auto superseded = [&] { return generation != shadersSearchGeneration_.load() || stopping_.load(); };
+    if (superseded()) return answerLater(id, true, json{{"superseded", true}});
     if (options_.mock || !options_.mockState.empty()) {
-        if (!modsSleep(450)) return;
-        return answerLater(id, true, mockShaderSearch(text));
+        if (!modsSleep(450)) return answerLater(id, true, json{{"superseded", true}});
+        return answerLater(id, true, mockShaderSearch(text, offset, kModsPageSize));
     }
     ShaderQuery query;
     query.text = text;
-    query.gameVersion = options_.gameVersion;
-    query.offset = 0;
+    // Shader packs are not filed under a game version in Modrinth's catalogue, so no "versions" facet: the
+    // install already falls back to "newest pack of any version" for the same reason.
+    query.offset = offset;
     query.limit = kModsPageSize;  // same page size as mods
     {  // (the shaderpacks folder is the truth about what is installed)
         const json installed = loadInstalledShaders();
@@ -1714,6 +1754,7 @@ void App::searchShadersTask(const json& id, std::string text) {
     }
     const auto page = modrinth_.searchShaders(query);
     if (!page) return answerLater(id, false, errorJson(page.error));
+    if (superseded()) return answerLater(id, true, json{{"superseded", true}});
     std::vector<std::string> urls, fallbackUrls;
     for (const ShaderListing& hit : page->hits) {
         urls.push_back(hit.iconUrl);
@@ -1821,7 +1862,7 @@ struct MockShader {
     std::string iconUrl;
 };
 
-json App::mockShaderSearch(const std::string& text) const {
+json App::mockShaderSearch(const std::string& text, int offset, int limit) const {
     // Return a few mock shader packs
     json hits = json::array();
     const std::vector<MockShader> mockShaders = {
@@ -1842,7 +1883,12 @@ json App::mockShaderSearch(const std::string& text) const {
         entry["categories"] = json::array({"shader"});
         hits.push_back(std::move(entry));
     }
-    return json{{"hits", hits}, {"offset", 0}, {"limit", 12}, {"total", static_cast<int>(hits.size())}, {"query", text}};
+    // A page of the mock catalogue, so "Show more" behaves as it does against Modrinth.
+    json page = json::array();
+    const int start = std::min(std::max(offset, 0), static_cast<int>(hits.size()));
+    const int end = std::min(start + std::max(limit, 1), static_cast<int>(hits.size()));
+    for (int i = start; i < end; ++i) page.push_back(hits[i]);
+    return json{{"hits", page}, {"offset", start}, {"limit", limit}, {"total", static_cast<int>(hits.size())}, {"query", text}};
 }
 
 }  // namespace launcher

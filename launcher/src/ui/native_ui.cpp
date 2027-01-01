@@ -88,18 +88,19 @@ void NativeUi::searchMods(int offset) {
     });
 }
 
-void NativeUi::searchShaders() {
+void NativeUi::searchShaders(int offset) {
     const int mine = ++shaderSearch_;
     shadersLoading_ = true;
     shadersError_.clear();
-    call("searchShaders", {{"query", shaderField_.text}}, [this, mine](bool ok, const json& result) {
-        if (mine != shaderSearch_) return;
+    call("searchShaders", {{"query", shaderField_.text}, {"offset", offset}}, [this, mine, offset](bool ok, const json& result) {
+        if (mine != shaderSearch_ || result.value("superseded", false)) return;
         shadersLoading_ = false;
         if (!ok) {
             shadersError_ = result.value("message", "The launcher could not do that.");
             return;
         }
-        shaderHits_ = result.value("hits", json::array());
+        if (offset == 0) shaderHits_ = json::array();
+        for (const json& hit : result.value("hits", json::array())) shaderHits_.push_back(hit);
         shaderTotal_ = result.value("total", 0);
     });
 }

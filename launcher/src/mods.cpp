@@ -287,8 +287,9 @@ Result<ShaderSearchPage> Modrinth::searchShaders(const ShaderQuery& query) {
 }
 
 std::string Modrinth::searchShadersUrl(const ShaderQuery& q) const {
+    // Unlike mods, shader projects are not filed under a Minecraft version in Modrinth's catalogue: filtering by
+    // "versions:26.4" made the Shaders page empty. installShaderTask already picks the newest file of any version.
     json facets = json::array({json::array({"project_type:shader"})});
-    if (isGameVersion(q.gameVersion)) facets.push_back(json::array({"versions:" + q.gameVersion}));
     const int limit = std::clamp(q.limit, 1, 50);
     const int offset = std::max(q.offset, 0);
     return apiBase_ + "/v2/search?" + formEncode({{"query", q.text.substr(0, 100)},

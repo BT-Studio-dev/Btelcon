@@ -181,10 +181,13 @@ export function createDevHost(deliver: (message: unknown) => void): { send: (mes
         }
       }
       if (request.method === 'searchMods') {
-        // Like the launcher: the answer comes later.
+        // Like the launcher: the answer comes later, one page at a time so "Show more" works.
         const query = String(request.params?.query ?? '').toLowerCase();
-        const hits = devMods.filter((m) => !query || `${m.title} ${m.description}`.toLowerCase().includes(query));
-        window.setTimeout(() => deliver({ id: request.id, ok: true, result: { hits, offset: 0, limit: 20, total: hits.length, query } }), 500);
+        const all = devMods.filter((m) => !query || `${m.title} ${m.description}`.toLowerCase().includes(query));
+        const offset = Math.max(0, Number(request.params?.offset ?? 0));
+        const limit = 20;
+        const hits = all.slice(offset, offset + limit);
+        window.setTimeout(() => deliver({ id: request.id, ok: true, result: { hits, offset, limit, total: all.length, query } }), 500);
         return;
       }
       if (request.method === 'installMod') {
@@ -200,8 +203,11 @@ export function createDevHost(deliver: (message: unknown) => void): { send: (mes
       }
       if (request.method === 'searchShaders') {
         const query = String(request.params?.query ?? '').toLowerCase();
-        const hits = devShaders.filter((s) => !query || `${s.title} ${s.description}`.toLowerCase().includes(query));
-        window.setTimeout(() => deliver({ id: request.id, ok: true, result: { hits, offset: 0, limit: 20, total: hits.length, query } }), 500);
+        const all = devShaders.filter((s) => !query || `${s.title} ${s.description}`.toLowerCase().includes(query));
+        const offset = Math.max(0, Number(request.params?.offset ?? 0));
+        const limit = 20;
+        const hits = all.slice(offset, offset + limit);
+        window.setTimeout(() => deliver({ id: request.id, ok: true, result: { hits, offset, limit, total: all.length, query } }), 500);
         return;
       }
       if (request.method === 'installShader') {

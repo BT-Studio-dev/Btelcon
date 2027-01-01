@@ -59,7 +59,7 @@ private:
     void call(const std::string& method, nlohmann::json params, std::function<void(bool, const nlohmann::json&)> done = {});
     void rebuild();
     void searchMods(int offset);
-    void searchShaders();
+    void searchShaders(int offset = 0);
     void startOffline();
     Color fade(const std::string& id, Color target);
     void go(const std::string& page);

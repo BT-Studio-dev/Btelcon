@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '../bridge';
 import { Check, Cross, Download, Folder, Search, Sparkles, Spinner } from '../icons';
-import type { LauncherState, ShaderListing, ShaderPackInfo } from '../types';
+import type { LauncherState, ShaderListing, ShaderPackInfo, ShaderSearchResult } from '../types';
 import { ErrorCard } from './ErrorCard';
 
 interface ShaderPackCardProps {
@@ -54,7 +54,7 @@ function ShaderPackCard({ pack, state, onEnable, onRemove }: ShaderPackCardProps
 interface ShaderListingCardProps {
   listing: ShaderListing;
   onInstall: (listing: ShaderListing) => void;
-  busy: string | false;
+  busy: string | boolean;
 }
 
 function ShaderListingCard({ listing, onInstall, busy }: ShaderListingCardProps) {
@@ -101,18 +101,22 @@ export function ShadersPage({ state }: { state: LauncherState }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ code?: string; message?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pending, setPending] = useState<Record<string, boolean>>({});
   const latest = useRef(0);
   // A state from an older native side (or a half-written one) may lack `shaders`: never let that blank the launcher.
   const shaders: LauncherState['shaders'] = state.shaders ?? { dir: '', gameVersion: '', installed: {}, busy: {}, enabled: '' };
+  const installed = shaders.installed ?? {};
+  const busy = shaders.busy ?? {};
 
-  const search = useCallback((query: string) => {
+  // Modrinth answers one page at a time, so "Show more" asks for the page starting at what is already shown.
+  const search = useCallback((query: string, offset: number) => {
     const mine = ++latest.current;
     setLoading(true);
     setError(null);
-    call<{ hits: ShaderListing[]; total: number }>('searchShaders', { query })
+    call<ShaderSearchResult>('searchShaders', { query, offset })
       .then((result) => {
-        if (mine !== latest.current) return;
-        setListings(result.hits);
+        if (mine !== latest.current || result.superseded) return;
+        setListings((previous) => (offset === 0 ? result.hits : [...previous, ...result.hits]));
         setTotal(result.total);
         setLoading(false);
       })
@@ -124,15 +128,29 @@ export function ShadersPage({ state }: { state: LauncherState }) {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => search(text.trim()), text === '' ? 0 : 350);
+    const timer = window.setTimeout(() => search(text.trim(), 0), text === '' ? 0 : 350);
     return () => window.clearTimeout(timer);
   }, [text, search]);
 
-  const fail = (reason: Error) => setNotice(reason.message || 'Something went wrong.');
+  const clearPending = (projectId: string) =>
+    setPending((previous) => {
+      const rest = { ...previous };
+      delete rest[projectId];
+      return rest;
+    });
+  const fail = (reason: Error, projectId?: string) => {
+    if (projectId) clearPending(projectId);
+    setNotice(reason.message || 'Something went wrong.');
+  };
 
   const install = (listing: ShaderListing) => {
+    // Mark it before asking the native side, so a second click cannot produce "already being installed".
+    if (pending[listing.projectId] || busy[listing.projectId]) return;
     setNotice(null);
-    call('installShader', { projectId: listing.projectId, title: listing.title }).catch(fail);
+    setPending((previous) => ({ ...previous, [listing.projectId]: true }));
+    call('installShader', { projectId: listing.projectId, title: listing.title })
+      .then(() => clearPending(listing.projectId))
+      .catch((reason: Error) => fail(reason, listing.projectId));
   };
 
   const enable = (id: string) => {
@@ -149,7 +167,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
     call('openFolder', { which: 'shaderpacks' });
   };
 
-  const installedPacks = Object.values(shaders.installed);
+  const installedPacks = Object.values(installed);
   const more = listings.length < total;
 
   return (
@@ -200,7 +218,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
             {notice}
           </div>
         )}
-        {error && <ErrorCard error={error} onRetry={() => search(text.trim())} />}
+        {error && <ErrorCard error={error} onRetry={() => search(text.trim(), 0)} />}
 
         {tab === 'installed' && installedPacks.length > 0 && (
           <ul className="content-list">
@@ -212,7 +230,12 @@ export function ShadersPage({ state }: { state: LauncherState }) {
         {tab === 'modrinth' && listings.length > 0 && (
           <ul className="content-list">
             {listings.map((listing) => (
-              <ShaderListingCard key={listing.projectId} listing={listing} onInstall={install} busy={shaders.busy[listing.projectId] || false} />
+              <ShaderListingCard
+                key={listing.projectId}
+                listing={listing}
+                onInstall={install}
+                busy={pending[listing.projectId] || busy[listing.projectId] || false}
+              />
             ))}
           </ul>
         )}
@@ -231,7 +254,7 @@ export function ShadersPage({ state }: { state: LauncherState }) {
         )}
         {!loading && tab === 'modrinth' && more && (
           <div className="btn-row list-more">
-            <button className="btn" onClick={() => search(text.trim())}>
+            <button className="btn" onClick={() => search(text.trim(), listings.length)}>
               Show more
             </button>
           </div>

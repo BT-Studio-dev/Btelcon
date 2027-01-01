@@ -1387,6 +1387,15 @@ void test_mods_parts() {
     CHECK(api.searchUrl(odd).find("versions") == std::string::npos && api.searchUrl(odd).find("pirate") == std::string::npos);
     CHECK(api.versionsUrl("AANobbMI", "26.4", "").find("/v2/project/AANobbMI/version?game_versions=") != std::string::npos);
 
+    // Shaders are not version-filtered (Modrinth does not file shader projects under a game version),
+    // and "Show more" must ask for a later offset instead of repeating page one.
+    ShaderQuery sq;
+    sq.gameVersion = "26.4";
+    sq.offset = 2;
+    const std::string shaderUrl = api.searchShadersUrl(sq);
+    CHECK(shaderUrl.find("project_type%3Ashader") != std::string::npos && shaderUrl.find("versions") == std::string::npos);
+    CHECK(shaderUrl.find("offset=2") != std::string::npos && shaderUrl.find("index=downloads") != std::string::npos);
+
     // the search answer: a hit without a usable id is skipped, the fields are what they were
     const auto page = Modrinth::parseSearch(kSearchReply);
     CHECK(page.ok() && page->hits.size() == 2 && page->total == 2 && page->limit == 20);
@@ -1845,6 +1854,76 @@ void test_mods_allow_all() {
 
 // ---- the launcher's own updates (src/update.cpp) -------------------------------------------------------------------------
 
+// The Shaders page: one page at a time, and a second click on "Show more" really asks for the next page.
+void test_shaders_messages() {
+    _putenv_s("FALCON_LAUNCHER_HOME", freshFolder("shadershome").string().c_str());
+    _putenv_s("FALCON_LAUNCHER_MOCK_SPEED", "0.02");
+    {
+        FakeHttp http;
+        Modrinth api(http);
+        ShaderQuery first;
+        first.limit = 20;
+        ShaderQuery next = first;
+        next.offset = 2;
+        const std::string page1 = R"({"hits":[{"project_id":"AAAAAAAA","slug":"one","title":"One shader"},{"project_id":"BBBBBBBB","slug":"two","title":"Two shader"}],"offset":0,"limit":20,"total_hits":3})";
+        const std::string page2 = R"({"hits":[{"project_id":"CCCCCCCC","slug":"three","title":"Three shader"}],"offset":2,"limit":20,"total_hits":3})";
+        http.on("GET", api.searchShadersUrl(first), {FakeHttp::reply(200, page1)});
+        http.on("GET", api.searchShadersUrl(next), {FakeHttp::reply(200, page2)});
+        Events events;
+        AppOptions options;
+        options.gameVersion = "26.4";
+        App app(http, options, hooksFor(events), Blob{});
+        CHECK(app.handleMessage(R"({"id":90,"method":"searchShaders","params":{"query":"","offset":0}})").empty());
+        const json one = answerOf(events, 90);
+        CHECK(one["ok"].get<bool>() && one["result"]["hits"].size() == 2 && one["result"]["total"] == 3);
+        CHECK(app.handleMessage(R"({"id":91,"method":"searchShaders","params":{"query":"","offset":2}})").empty());
+        const json two = answerOf(events, 91);
+        CHECK(two["ok"].get<bool>() && two["result"]["hits"].size() == 1 && two["result"]["hits"][0]["title"] == "Three shader" && two["result"]["offset"] == 2);
+        CHECK(http.count("GET", api.searchShadersUrl(first)) == 1 && http.count("GET", api.searchShadersUrl(next)) == 1);
+        app.waitIdle();
+        app.shutdown();
+    }
+    {  // A game version with no mods of its own falls back to the wider catalogue instead of an empty page.
+        FakeHttp http;
+        Modrinth api(http);
+        ModQuery versioned;
+        versioned.gameVersion = "26.4";
+        versioned.limit = 20;
+        ModQuery anyVersion = versioned;
+        anyVersion.gameVersion.clear();
+        http.on("GET", api.searchUrl(versioned), {FakeHttp::reply(200, R"({"hits":[],"offset":0,"limit":20,"total_hits":0})")});
+        http.on("GET", api.searchUrl(anyVersion), {FakeHttp::reply(200, R"({"hits":[{"project_id":"AAAAAAAA","slug":"one","title":"One mod"}],"offset":0,"limit":20,"total_hits":1})")});
+        Events events;
+        AppOptions options;
+        options.gameVersion = "26.4";
+        App app(http, options, hooksFor(events), Blob{});
+        (void)app.handleMessage(R"({"id":94,"method":"searchMods","params":{"query":"","offset":0}})");
+        const json found = answerOf(events, 94);
+        CHECK(found["ok"].get<bool>() && found["result"]["hits"].size() == 1 && found["result"]["hits"][0]["title"] == "One mod");
+        CHECK(http.count("GET", api.searchUrl(versioned)) == 1 && http.count("GET", api.searchUrl(anyVersion)) == 1);
+        app.waitIdle();
+        app.shutdown();
+    }
+    {  // A double install is refused once, and the busy flag is cleared when the job answers.
+        _putenv_s("FALCON_LAUNCHER_MOCK_SPEED", "1");
+        FakeHttp http;
+        Events events;
+        AppOptions options;
+        options.mockState = "home";
+        App app(http, options, hooksFor(events), Blob{});
+        (void)app.handleMessage(R"({"id":1,"method":"uiReady"})");
+        CHECK(app.handleMessage(R"({"id":92,"method":"installShader","params":{"projectId":"AAAAAAAA","title":"One shader"}})").empty());
+        CHECK(parse(app.stateJson())["shaders"]["busy"].contains("AAAAAAAA"));
+        CHECK(parse(app.handleMessage(R"({"id":93,"method":"installShader","params":{"projectId":"AAAAAAAA"}})"))["error"]["code"] == "busy");
+        const json done = answerOf(events, 92);
+        CHECK(done["ok"].get<bool>() && done["result"]["projectId"] == "AAAAAAAA");
+        CHECK(parse(app.stateJson())["shaders"]["busy"].empty());
+        app.waitIdle();
+        app.shutdown();
+        _putenv_s("FALCON_LAUNCHER_MOCK_SPEED", "0.02");
+    }
+}
+
 void test_launcher_update() {
     // Which version is newer. The tag GitHub names a release with says the same as the version the build carries.
     CHECK(compareVersions("1.4.4", "1.4.4") == 0);
@@ -1986,6 +2065,7 @@ int main() {
     test_mod_icon_batch_and_fallback();
     test_mods_messages();
     test_mods_allow_all();
+    test_shaders_messages();
     test_launcher_update();
     if (g_failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

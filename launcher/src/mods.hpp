@@ -62,7 +62,7 @@ struct ShaderSearchPage {
 
 struct ShaderQuery {
     std::string text;         // empty: the most downloaded
-    std::string gameVersion;  // "26.3": only shaders that list it
+    std::string gameVersion;  // kept for callers/tests; shader projects are not version-filtered on Modrinth
     int offset = 0;
     int limit = 20;
 };
