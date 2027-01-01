@@ -6,8 +6,10 @@
 #include "falcon/assets/resource_manager.hpp"
 #include "falcon/game/advancements.hpp"
 #include "falcon/game/chat.hpp"
+#include "falcon/game/debug_entries.hpp"
 #include "falcon/game/command_tree.hpp"
 #include "falcon/game/effect_rules.hpp"
+#include "falcon/game/survival_rules.hpp"
 #include "falcon/game/frame_stats.hpp"
 #include "falcon/game/horse_screen.hpp"
 #include "falcon/gfx/iris_pipeline.hpp"
@@ -30,6 +32,7 @@
 #include "falcon/render/sprite_renderer.hpp"
 #include "falcon/render/particle_emitters.hpp"
 #include "falcon/render/player_body.hpp"
+#include "falcon/world/sign.hpp"
 #include "falcon/world/boat.hpp"
 #include "falcon/world/minecart.hpp"
 #include "falcon/world/block_containers.hpp"
@@ -272,6 +275,11 @@ public:
     [[nodiscard]] Inventory& inventory() { return inventory_; }
     [[nodiscard]] InventoryMenu& inventoryMenu() { return *inventoryMenu_; }
     [[nodiscard]] ItemIcons& itemIcons() { return itemIcons_; }
+    // /dialog: the dialog waiting to be put on screen, and a number that changes whenever the one shown is to give way.
+    [[nodiscard]] std::shared_ptr<const struct Dialog> takeDialog() { return std::move(dialogRequest_); }
+    [[nodiscard]] std::uint32_t dialogGeneration() const { return dialogGeneration_; }
+    void runDialogCommand(const std::string& text) { runCommand(text); }  // a dialog button's run_command
+    void showDialog(const std::string& text);
     // Main thread, between frames, after the resource packs in use changed: everything this world keeps of the old ones is read again.
     void reloadResources();
     // The player in the inventory screens (the game's extractEntityInInventoryFollowsMouse): the player model in the box (x0, y0)-(x1, y1) of the
@@ -287,6 +295,8 @@ public:
     [[nodiscard]] std::string describe() const;
     // Survival and adventure show hearts, food and the experience bar (Hud: gameMode.canHurtPlayer / hasExperience); creative and spectator do not.
     [[nodiscard]] bool survivalBars() const { return info_.gameType == 0 || info_.gameType == 2; }
+    // Hardcore is survival with no respawn: the death screen is Game Over, and Spectate World is the way on.
+    [[nodiscard]] bool hardcore() const { return info_.hardcore; }
     // What the bars show (nothing changes health, food or experience yet, see Vitals); `--vitals` sets it for screenshots. The maximum stays what the effects make
     // it (health boost), so that a screenshot aid does not quietly take the extra hearts away.
     void setVitals(const Vitals& vitals) {
@@ -348,11 +358,28 @@ public:
     void requestGameType(int gameType);
     void setGameType(int gameType);
     // True once after F3 + F4 asked for the game mode switcher: the in-game screen opens it.
+    // ---- signs (game_session_signs.cpp) ----
+    [[nodiscard]] bool consumeSignEditRequest() { return std::exchange(signEditRequested_, false); }
+    [[nodiscard]] bool signEditValid() const;  // the sign being written is still there and in reach
+    [[nodiscard]] std::array<std::string, 4> signEditLines() const;
+    [[nodiscard]] int signEditMaxWidth() const;
+    void finishSignEdit(const std::array<std::string, 4>& lines);
+    // MinecartCommandBlock.interact: an operator's right click opens the cart's command for editing (the screen is CommandEditScreen).
+    void openCommandCart(int id);
+    [[nodiscard]] bool consumeCommandEditRequest() { return std::exchange(commandEditRequested_, false); }
+    [[nodiscard]] bool commandEditValid() const;  // the cart being written is still there and in reach
+    [[nodiscard]] std::string commandEditText() const;
+    void finishCommandEdit(const std::string& command);  // Done: the cart keeps the command typed
     [[nodiscard]] bool consumeGameModeSwitcherRequest() {
         const bool asked = switcherRequested_;
         switcherRequested_ = false;
         return asked;
     }
+    // F3 held, F3 + F6, and what F3 + F6 edits.
+    [[nodiscard]] bool debugHeld() const { return debugHeld_; }
+    void debugChordUsed() { debugCombo_ = true; }
+    [[nodiscard]] bool consumeDebugOptionsRequest() { return std::exchange(debugOptionsRequested_, false); }
+    [[nodiscard]] DebugEntries& debugEntries() { return debugEntries_; }
     [[nodiscard]] bool advancedTooltips() const { return advancedTooltips_; }
     // The recipe book of the crafting screens: whether it is open, its filter, and what has been unlocked.
     [[nodiscard]] RecipeBookState& recipeBookState() { return recipeBookState_; }
@@ -361,6 +388,7 @@ public:
     // FALCON_TEST_BOATS: puts one of that boat ("oak_boat") down two and a half blocks in front of the player once the world is open (a
     // test aid, as FALCON_TEST_MOBS is). False for a name that is not a boat.
     bool spawnTestBoat(const std::string& type);
+    bool summonBoat(const std::string& type, double x, double y, double z);
     // FALCON_TEST_RAILS=<length>: a straight line of rails laid in front of the player (a test aid for the capture, as FALCON_TEST_BOATS is).
     int layTestRails(int length);
     // FALCON_TEST_MINECART=minecart[,ride]: a cart put down on a rail in front of the player (and boarded, with `ride`). False for a name
@@ -439,7 +467,8 @@ public:
     [[nodiscard]] weather::Precipitation precipitationAt(int x, int y, int z) const;
     // A bolt of lightning comes down on the block (x, y, z): the flash, the two sounds, the fire it starts, and what it does to the living
     // things within three blocks (five points of damage, eight seconds of fire, and a pig that becomes a zombified piglin).
-    void strikeLightning(int x, int y, int z);
+    // channeled: the bolt came from a trident's channeling, so a villager it hits is the player's (ChanneledLightningTrigger).
+    void strikeLightning(int x, int y, int z, bool channeled = false);
 
     // ---- health ----
     // LivingEntity.hurt for the player: false if it counted for nothing (creative, spectator, dead, or a hit weaker than the one just taken).
@@ -454,22 +483,27 @@ public:
     [[nodiscard]] float armorPoints();
     [[nodiscard]] float armorToughness();
     [[nodiscard]] bool dead() const { return dead_; }
+    [[nodiscard]] int deathTime() const { return deathTime_; }
+    // The experience score the death screen shows, taken at the moment of death (before the bar is emptied).
+    [[nodiscard]] int deathScore() const { return deathScore_; }
     // True once after the player died: the game shows the death screen.
     [[nodiscard]] bool consumeDeathRequest() {
         const bool asked = deathRequested_;
         deathRequested_ = false;
         return asked;
     }
-    // The game rule immediate_respawn: the client respawns at once instead of showing the death screen.
-    [[nodiscard]] bool immediateRespawn() const { return !remote_ && gameRuleOn("immediate_respawn"); }
+    // The game rule immediate_respawn: the client respawns at once instead of showing the death screen. Hardcore still shows Game Over.
+    [[nodiscard]] bool immediateRespawn() const { return remote_ == nullptr && !info_.hardcore && gameRuleOn("immediate_respawn"); }
     // True once when the player goes through the End exit portal: the game shows the end credits.
     [[nodiscard]] bool consumeWinRequest() {
         const bool asked = winRequested_;
         winRequested_ = false;
         return asked;
     }
-    // Back at the spawn with full health (the death screen's Respawn).
+    // Back at the spawn with full health (the death screen's Respawn). Hardcore has no respawn: this spectates instead.
     void respawn();
+    // Hardcore's Spectate World: stay where the player died, flying, with no survival bars.
+    void spectateAfterDeath();
 
     // ---- saving ----
     // Writes the player, the items lying about and every changed block to <world>/falcon_save.dat. Only worlds Falcon made are saved (a world made by
@@ -477,7 +511,7 @@ public:
     void save(bool inBackground = false);
     void setSavingEnabled(bool enabled) {
         savingEnabled_ = enabled;
-        renderer_.setLodStoreWritable(enabled || std::getenv("FALCON_SAVE") != nullptr);  // (the LOD folder follows the save switch)
+        renderer_.setLodStoreWritable(info_.madeByFalcon && (enabled || std::getenv("FALCON_SAVE") != nullptr));  // (the LOD folder follows the save switch)
     }
     [[nodiscard]] const WorldEdits& edits() const { return *edits_; }
 
@@ -549,6 +583,7 @@ private:
     bool useItemOnBlock(ItemStack& stack, const BlockHit& hit);
     bool useRespawnAnchor(ItemStack& stack, const BlockHit& hit);
     bool useShelf(ItemStack& stack, const BlockHit& hit);  // a chiseled bookshelf's six places
+    bool useShelfBlock(ItemStack& stack, const BlockHit& hit);  // a shelf's three places (game_session_blockuse.cpp)
     bool usePot(ItemStack& stack, const BlockHit& hit);    // one item of the hand into a decorated pot
     bool useJukebox(ItemStack& stack, int x, int y, int z);  // a music disc in, or the one inside out
     bool useCampfire(ItemStack& stack, const BlockHit& hit);  // food onto one of a campfire's four places
@@ -566,7 +601,8 @@ private:
     void wearTool(ItemStack& tool, int amount);
     void popItem(const char* name, int count, int x, int y, int z);
     bool compostInto(int x, int y, int z, const std::string& item);  // by hand or from a hopper (game_session_interact.cpp)
-    void sparkleFaces(const char* particle, int x, int y, int z);
+    // ParticleUtils.spawnParticlesOnBlockFaces: on each face of the block, `first` up to `first + spread - 1` particles of the kind.
+    void sparkleFaces(const char* particle, int x, int y, int z, int first = 3, int spread = 3);
     bool waxCopper(int x, int y, int z);  // honeycomb on copper: false when the block there takes no wax
     void growthParticles(int x, int y, int z, int count);
     // LivingEntity.tickEffects: now and then a swirl of an effect's colour about whoever has it.
@@ -578,8 +614,16 @@ private:
         float radius = 3.0f;
         int age = 0, dimension = 0;
         std::map<int, int> nextAt;  // whom it has given to, and the age it may again (-1 is the player)
+        // How far its radius moves each tick: a potion's cloud shrinks, a dragon's breath grows (AreaEffectCloud.setRadiusPerTick).
+        float radiusPerTick = -3.0f / 600.0f;
+        // A dragon's breath cloud draws the game's dragon breath particle, not a tinted potion cloud (AreaEffectCloud.setCustomParticle).
+        bool dragonBreath = false;
     };
     std::vector<PotionCloud> clouds_;
+    // /summon area_effect_cloud: an empty cloud at the game's default radius, which lasts as an AreaEffectCloud does.
+    void summonAreaEffectCloud(double x, double y, double z);
+    // DragonFireball.onHit: a breath cloud where the fireball went off, or at the living thing it struck (the nearest within four blocks).
+    void dragonFireballBreath(double x, double y, double z);
     void tickPotionClouds();
     void biomeParticle(int x, int y, int z);
     // HugeExplosionSeedParticle: the big bangs still going off.
@@ -589,6 +633,10 @@ private:
     };
     std::vector<Blast> blasts_;
     void explosionParticles(double x, double y, double z, float power);
+    // SculkCatalystBlockEntity.CatalystListener: a sculk catalyst within eight blocks of a mob's death blooms, and stops pulsing eight ticks on.
+    void catalystsBloom(double x, double y, double z);
+    void tickCatalystPulses();
+    std::vector<std::pair<std::array<int, 3>, long long>> bloomingCatalysts_;  // (where, the game tick its pulse ends)
     void tickBlasts();
     void crackParticle(Block block, int x, int y, int z, int face);
     void breakItem(const ItemType& item);  // LivingEntity.breakItem: the bits and the crack of a worn-out thing
@@ -605,6 +653,7 @@ private:
     // ---- the player's body ----
     void tickBody();
     void loadSave();
+    void loadGamePlayer();
     void tickHealth();
     void tickAir();  // Drowning: the air under water, and the damage when it is gone
     // ---- the player's effects (game_session_effects.cpp) ----
@@ -631,6 +680,10 @@ private:
     void awardExperienceOrbs(int points, double x, double y, double z);
     void tickStatistics(bool jumped);     // the time, the distances and, every second, the advancements (game_session_player.cpp)
     void checkAdvancements();
+    // A criterion trigger of the game's happened (see AdvancementTree::happened).
+    void advancementEvent(const char* trigger, const std::string& entity = {}, const std::string& item = {}, const std::string& block = {}, const std::string& potion = {}, const std::string& recipe = {}, const std::string& lootTable = {}, int value = -1, double distance = -1.0);
+    // A beacon's pyramid level as found now: stored, and construct_beacon told when it rises to a level that builds something.
+    void beaconLevelFound(const std::array<int, 3>& pos, BlockStorage& storage);
     // ---- the blocks of a world played here that hold items or open a window (game_session_containers.cpp) ----
     bool useBlockContainer(int x, int y, int z);  // the right click on a crafting table, chest, furnace ...: opens its window (true if the block was one)
     void openLocalMenu(RemoteMenuKind kind, int rows, Container* storage, bool local, const std::string& title, StorageKind storageKind, const std::array<int, 3>* at);
@@ -643,7 +696,7 @@ private:
     void tickHoppers();
     bool insertOneItem(ItemStack& stack, const std::vector<std::pair<std::array<int, 3>, BlockStorage*>>& targets, bool fromAbove);
     bool hopperPush(int x, int y, int z, BlockStorage& hopper);
-    bool hopperPull(int x, int y, int z, BlockStorage& hopper);
+    bool hopperPull(int x, int y, int z, Container& into);  // (also a hopper cart's: its five slots are the target)
     bool hopperCollect(int x, int y, int z, BlockStorage& hopper);
     [[nodiscard]] std::vector<std::pair<std::array<int, 3>, BlockStorage*>> hopperContainers(int x, int y, int z);
     void tickSpawners();  // BaseSpawner.serverTick for every spawner whose chunk is loaded
@@ -651,6 +704,7 @@ private:
     // and rolled (BlockLoot::roll + fillLootContainer) the first time anything looks inside.
     void adoptPendingLoot();
     void adoptChunkLoot(const Chunk& chunk);
+    void adoptSavedBlockEntities(const Chunk& chunk);
     void prepareLootStorage(BlockStorage& storage);
     BlockStorage& containerStorage(const std::array<int, 3>& pos, StorageKind kind);
     [[nodiscard]] std::string defaultSpawnerMob(int x, int y, int z) const;
@@ -674,6 +728,10 @@ private:
     // the empty hand that sits a tamed one down. False when the animal has nothing to do with the item, so that the click carries on to the block.
     void renderLeads(const std::array<double, 3>& camPos);  // (game_session_animals.cpp)
     bool useFenceKnot(int x, int y, int z);
+    // The knot a ray meets first (its small box at the fence's middle, written to `post`), and a blow on one, which breaks it: every creature
+    // tied to it is let go, and a lead comes out for each (LeashFenceKnotEntity, BlockAttachedEntity.hurtServer).
+    bool leashKnotUnderCrosshair(const std::array<double, 3>& eye, const std::array<double, 3>& look, double maxDistance, double* distance, std::array<int, 3>* post) const;
+    void hitLeashKnot(const std::array<int, 3>& post);
     bool interactAnimal(int mobId, bool offhand);
     // ---- riding an animal (game_session_riding.cpp) ----
     bool interactMount(int mobId, bool offhand);  // a hand on a horse, a donkey, a mule or a llama: gets on it
@@ -760,6 +818,8 @@ private:
     [[nodiscard]] float toolEfficiencyBonus(const ItemStack& tool);
     [[nodiscard]] bool wearSkipped(const ItemStack& stack);
     [[nodiscard]] int toolFortune(const ItemStack& tool);
+    // The looting level of the item in the player's hand: the killer's level for a mob that one of the player's blows killed.
+    [[nodiscard]] int killerLooting();
     [[nodiscard]] std::vector<ItemStack> wornArmor() const;
     // ---- the work stations (game_session_stations.cpp): the stonecutter, the loom, the grindstone, the smithing table and the beacon ----
     // The stonecutting and smithing recipes, the banner patterns and the item tags those windows ask about. They are read on the loading thread at
@@ -794,6 +854,9 @@ private:
     void tickBeacons();
     // The beams of the beacons of this world, drawn with the world: a column of light from the top of each powered beacon to the sky.
     void renderBeaconBeams(const std::array<double, 3>& camPos);
+    void renderGatewayBeams(const std::array<double, 3>& camPos);  // (game_session_stations.cpp: the beams of the End's gateways)
+    void renderBrushedItems(const std::array<double, 3>& camPos);  // (game_session_brush.cpp: the item a brushed block gives up, coming out of its face)
+    void renderShelfItems(const std::array<double, 3>& camPos);    // (game_session_brush.cpp: the items on each shelf's places, on its front)
 
 public:
     // ---- the maps (world/maps.hpp): the cartography table, and the picture filling in as the player explores ----
@@ -854,9 +917,16 @@ private:
     void drawSurvivalBars(GuiGraphics& graphics, int guiWidth, int guiHeight);
     // Hud.extractEffects: the effect icons in the top right corner (one column for the beneficial ones, one 26 lower for the rest).
     void drawEffectIcons(GuiGraphics& graphics, int guiWidth);
-    // The debug screen's two columns: the left one is the game (position, world, drawing), the right one the PC and what is looked at.
-    void drawDebugScreen(GuiGraphics& graphics, int guiWidth);
-    [[nodiscard]] std::vector<std::string> debugLinesRight() const;
+    // The debug screen (game_session_f3.cpp): the entries' two columns, and the charts over the bottom of the screen.
+    void drawDebugScreen(GuiGraphics& graphics, int guiWidth, int guiHeight);
+    void debugColumns(std::vector<std::string>& left, std::vector<std::string>& right);
+    void drawDebugCharts(GuiGraphics& graphics, int guiWidth, int guiHeight);
+    void tickDebug(double seconds);
+    void stopProfiling();
+    bool debugTool(int key);
+    [[nodiscard]] bool debugEntryShown(const char* id) const;
+    bool toggleDebugEntry(const char* id);
+    [[nodiscard]] const Mob* lookedAtMob() const;
     void refreshSystemLines();
     void collectDrop(Block broken, int x, int y, int z, const ItemStack& tool, bool correctTool);
     void dropUnsupported(Block gone, int x, int y, int z);  // (a block that lost what held it)
@@ -907,6 +977,7 @@ private:
     void applyGameRule(const std::string& rule, const std::string& value);
     void tickBurning();
     void tickContact();  // magma, cactus and the other blocks that hurt what touches them (game_session_contact.cpp)
+    void trampleTurtleEgg(int x, int y, int z, int chance);  // TurtleEggBlock.destroyEgg: a walk or a fall may crack one egg out of a clutch
     // Powder snow (world/powder_snow.hpp): the cold a body takes inside it (Entity.freezeTime), the boots that keep it off, and the flames it puts
     // out. Runs with the other health ticks.
     void tickFreezing();
@@ -940,13 +1011,20 @@ private:
         int id = 0;
         double xo = 0.0, yo = 0.0, zo = 0.0;  // where it was a tick ago, for the frames between ticks
         float yawo = 0.0f;
-        int paddleSoundTicks = 0;
+        std::shared_ptr<SimpleContainer> chest;  // a chest boat's or chest raft's 27 slots
+        std::vector<int> mobs;                   // the creatures sitting in it
     };
     bool placeBoat(ItemStack& stack);  // BoatItem.use: one on the water, ice or ground the player looks at
     // The boat under the crosshair (its id, or -1): the one a right click boards, or a left click hits. `distance` is where the line met it.
     [[nodiscard]] int localBoatUnderCrosshair(const std::array<double, 3>& eye, const std::array<double, 3>& look, double maxDistance, double* distance = nullptr) const;
     [[nodiscard]] LocalBoat* localBoat(int id);
     void boardLocalBoat(int id);
+    [[nodiscard]] static int boatSeats(const LocalBoat& boat) { return boat.chest ? 1 : 2; }
+    void openBoatChest(LocalBoat& boat);
+    void pushLocalBoats();   // boats, the player and creatures shove each other, and creatures climb in
+    void seatBoatMobs();     // after the creatures have moved: those aboard go where their boat is
+    int openBoatChestId_ = -1;
+    bool handsBusy_ = false;  // LocalPlayer.isHandsBusy: the arms are rowing
     void dismountLocalBoat();
     // Player.attack on a boat (VehicleEntity.hurtServer): the blow lands; at more than 40 damage the boat breaks and puts itself down.
     void attackLocalBoat(int id);
@@ -1004,11 +1082,28 @@ private:
         float yawo = 0.0f, tilto = 0.0f;
         // The detector rail this cart is standing on (DetectorRailBlock.checkPressed: it gives a signal while a cart is on it), or -1s.
         std::array<int, 3> detector = {-1, -1, -1};
+        // A chest cart's 27 slots (MinecartChest.getContainerSize), a hopper cart's 5 (MinecartHopper.getContainerSize); empty for the other carts.
+        SimpleContainer items{0};
+        // MinecartHopper.setEnabled: a hopper cart on a lit powered rail takes nothing in. It is on until a powered rail says otherwise.
+        bool hopperEnabled = true;
+        // MinecartFurnace.fuel: ticks of fuel left (3600 for each coal or charcoal, 32000 at most).
+        int fuel = 0;
+        // MinecartTNT.fuse: ticks left before a lit cart blows up (80 when it is lit, -1 while it is not).
+        int fuse = -1;
+        // MinecartCommandBlock: the command it runs when a powered rail activates it (BaseCommandBlock.command), and the game time it last ran it.
+        std::string command;
+        long long lastActivated = -1000;
     };
     bool placeMinecart(ItemStack& stack);  // MinecartItem.use: a cart on the rail the player looks at
     [[nodiscard]] int localMinecartUnderCrosshair(const std::array<double, 3>& eye, const std::array<double, 3>& look, double maxDistance, double* distance = nullptr) const;
     [[nodiscard]] LocalMinecart* localMinecart(int id);
     void boardLocalMinecart(int id);
+    // MinecartChest.interact / MinecartHopper.interact: a right click opens the cart's container (the player does not sit in it).
+    void openLocalContainerCart(int id);
+    // MinecartHopper.tryConsumeItems: a hopper cart takes one item from the container above it, or else the items lying in its box.
+    void tryHopperCart(LocalMinecart& cart);
+    // MinecartFurnace.addFuel: coal or charcoal in the hand fuels a furnace cart, which is pushed away from the player. True when the item went in.
+    bool fuelLocalFurnaceCart(int id, ItemStack& stack);
     void dismountLocalMinecart();
     // Player.attack on a cart (VehicleEntity.hurtServer): the blow lands; at more than 40 damage the cart breaks into its item.
     void attackLocalMinecart(int id);
@@ -1016,6 +1111,9 @@ private:
     [[nodiscard]] bool ridingLocalMinecart() const { return ridingMinecartId_ >= 0; }
     // One game tick of every cart that is in a loaded chunk (it takes no keys: a cart follows its rails, a rider steers nothing).
     void tickLocalMinecarts();
+    // An arrow in flight that reaches a minecart strikes it (AbstractArrow.onHitEntity): the cart takes the arrow's damage, and a burning arrow
+    // sets a TNT cart off at once.
+    void arrowsHitCarts();
     void renderLocalMinecarts(const std::array<double, 3>& camPos);
     [[nodiscard]] std::vector<SavedMinecart> savedMinecarts() const;
     void loadMinecarts(const std::vector<SavedMinecart>& minecarts);
@@ -1112,7 +1210,7 @@ private:
     bool takeArrow(bool freeShot, ItemStack& taken);
     // The shot itself: an arrow from the eye along the look (turned `yawOffsetDegrees` aside for a multishot) at `speed` blocks a tick,
     // scattered the way Projectile.shoot scatters, owned by the player. It goes into the world's own shots (Mobs::shoot).
-    void shootArrowFromPlayer(const ItemStack& arrow, double speed, float baseDamage, float inaccuracy, const ArrowHooks& hooks, bool crit, float yawOffsetDegrees = 0.0f);
+    void shootArrowFromPlayer(const ItemStack& arrow, double speed, float baseDamage, float inaccuracy, const ArrowHooks& hooks, bool crit, float yawOffsetDegrees = 0.0f, bool crossbow = false);
     // A thrown trident's flight, its return (loyalty) or where it lies when it has none, and the trident itself drawn in the air.
     void tickPlayerTridents();
     void returnToDispenser(Container& items, int slot, ItemStack stack, const std::array<double, 3>& at);  // the empty or filled bottle left over
@@ -1158,11 +1256,26 @@ private:
     void renderPlayerTridents(const std::array<double, 3>& camPos);
     [[nodiscard]] bool brushable() const;  // the block aimed at is one a brush wears away (game_session_brush.cpp)
     void tickBrush(ItemStack& brush);
+    void tickSpearCharge(ItemStack& spear);
+    std::map<int, int> spearHit_;  // mob id -> ticks before a held-out spear can meet it again
     std::array<int, 3> brushAt_{};
     int brushStrokes_ = 0;
     void explodeRocket(const ItemStack& stack, double x, double y, double z);  // a rocket with stars at the end of its life
 
     // ---- paintings and item frames hung on blocks of a world of this computer (game_session_hanging.cpp) ----
+public:
+    // An armor stand put down in this world (ArmorStand): where its feet are, its yaw (a multiple of 45 degrees), its flags (1 small, 4 arms,
+    // 8 no base plate) and pose (the game's six parts, in degrees), and what it wears and holds: head, chest, legs, feet, main hand, off hand.
+    struct LocalStand {
+        int id = 0;
+        double x = 0.0, y = 0.0, z = 0.0;
+        float yaw = 0.0f;
+        int flags = 0;
+        std::array<std::array<float, 3>, 6> pose{{{0, 0, 0}, {0, 0, 0}, {-10, 0, -10}, {-10, 0, 10}, {-1, 0, -1}, {1, 0, 1}}};
+        std::array<ItemStack, 6> slots{};
+        long long lastHit = -100;  // the game tick of the last blow (ArmorStand.lastHit): a second one within five ticks breaks it
+    };
+private:
     struct LocalHanging {
         bool frame = false;  // an item frame (or a glow one) rather than a painting
         bool glow = false;   // a glow item frame: what it holds is drawn at full brightness
@@ -1193,9 +1306,22 @@ private:
     // A picture that loses its wall, or a block that is put into what it covers, falls down (HangingEntity.tick: !survives()).
     void tickLocalHangings();
     void renderLocalHangings(const std::array<double, 3>& camPos);
+    // ArmorStandItem.useOn: a stand on the face the player looks at. False (nothing used up) when the face is the bottom or there is no room.
+    bool placeArmorStand(ItemStack& stack);
+    // The stand a ray meets first, within reach (the distance is written to `distance`), or -1.
+    [[nodiscard]] int localStandUnderCrosshair(const std::array<double, 3>& eye, const std::array<double, 3>& look, double maxDistance, double* distance = nullptr) const;
+    // A right click on a stand (ArmorStand.interactAt): with an item, it goes in the slot the item belongs to (or swaps with what is worn there);
+    // with an empty hand, what the stand was hit in comes off. `hitY` is where the ray meets the stand. False when nothing was done.
+    bool interactLocalStand(int id, bool offhand, double hitY);
+    // A left click on a stand (ArmorStand.hurtServer): see game_session_stands.cpp.
+    void hitLocalStand(int id);
+    void renderLocalStands(const std::array<double, 3>& camPos);  // (game_session_stands.cpp)
     void renderCampfireFood(const std::array<double, 3>& camPos);  // (game_session_hanging.cpp, with the other pictures of items)
+    void renderSpawnerMobs(const std::array<double, 3>& camPos);   // (game_session_spawners.cpp: the mob turning in each spawner)
     [[nodiscard]] std::vector<SavedHanging> savedHangings() const;
     void loadHangings(const std::vector<SavedHanging>& hangings);
+    [[nodiscard]] std::vector<SavedStand> savedStands() const;
+    void loadStands(const std::vector<SavedStand>& stands);
     // The game's painting variants (data/minecraft/painting_variant), read once; empty when the game's files are missing.
     [[nodiscard]] const std::vector<PaintingVariant>& paintingVariants();
 
@@ -1211,13 +1337,14 @@ private:
         std::function<void(Chunk&, int, int)> build;
         std::function<void()> activateBeard;  // this dimension's buildings as the generator's beardifier hook (its decorator's)
         std::shared_ptr<WorldEdits> edits;
-        NbtTag mobs, containers;
+        NbtTag mobs, containers, signs;
         std::vector<ItemEntity> items;
         std::vector<XpOrb> orbs;
         std::vector<Display> displays;  // the displays belong to the level they were summoned in, as the game's entities do
         std::vector<SavedBoat> boats;
         std::vector<SavedMinecart> minecarts;
         std::vector<SavedHanging> hangings;
+        std::vector<SavedStand> stands;  // the armor stands of this dimension
         std::vector<SavedModEntity> modEntities;  // the mod entities of this dimension: the ones that asked to be saved come back with it
         ModWorldData modData;  // what the mods keep in this dimension (the live store while the player is here, stashed when they travel)
         NbtTag maps;           // the maps of this dimension (MapStore::toNbt): a map belongs to the level it pictures, as MapItemSavedData does
@@ -1240,8 +1367,14 @@ private:
     [[nodiscard]] const worldgen::OverworldGenerator* activeGenerator() const;
     [[nodiscard]] std::filesystem::path dimensionSavePath(int dimension) const;
     [[nodiscard]] daycycle::Sky dimensionSky(const Camera& cam) const;
+    // FogRenderer and AtmosphericFogEnvironment over the sky of the hour: the biome's colours, the sunset in the fog, blindness, the dark under the world.
+    void applyAtmosphere(daycycle::Sky& sky, const Camera& cam);
+    [[nodiscard]] float fogBrightness(const Camera& cam) const;  // 1, down to 0 (black) for blindness, darkness and the void
     mutable std::array<float, 3> fogSmooth_{};  // the Nether's fog as it is now: it moves towards the fog of the biomes round the camera, it does not jump
     mutable bool fogSmoothSet_ = false;
+    std::array<float, 3> biomeSkyScale_{1.0f, 1.0f, 1.0f}, biomeFogScale_{1.0f, 1.0f, 1.0f};  // the biomes' colours over the dimension's, eased
+    std::chrono::steady_clock::time_point atmosphereAt_{}, rainFogAt_{};
+    float rainFog_ = 0.0f;  // AtmosphericFogEnvironment.rainFogMultiplier
     mutable std::chrono::steady_clock::time_point fogSmoothAt_;
     [[nodiscard]] bool isBlockNamed(Block b, const char* name) const;
     [[nodiscard]] bool portalEmpty(Block b) const;
@@ -1261,6 +1394,7 @@ private:
     void placeDragonEgg();
     void spawnNewGateway();
     void placeEndGatewayAt(int x, int y, int z);
+    void tickEndGateways();  // (game_session_dragon.cpp: each gateway's age and cooldown, the attention every 2400 ticks)
     void placeEndIslandAt(int x, int y, int z);
     bool writeEndBlock(int x, int y, int z, Block block);
     bool endGatewayDestination(int x, int y, int z, std::array<double, 3>& out);
@@ -1323,6 +1457,7 @@ private:
     // The y of the highest block of a column that is not air (kMinY - 1 for a column of nothing, or one that is not loaded): where a bolt comes
     // down, and the ground a strike sets fire to.
     [[nodiscard]] int weatherTopAt(int x, int z) const;
+    void rodSparks(int x, int y, int z, int count);
     void pumpRemote();
     // What is sent to the server each tick. A rider (`riding`) sends how it looks round and nothing of its position; one who steers a boat also sends the boat's place.
     void sendRemoteTick(const PlayerInput& input, bool riding = false, const BoatBody* steered = nullptr);
@@ -1359,7 +1494,6 @@ private:
     // What a bound key or mouse button starts when it goes down (everything the game's KeyboardHandler.handleKeybinds does but the debug chords).
     void actionPress(const KeyId& id, int mods);
     [[nodiscard]] Camera camera() const;
-    [[nodiscard]] std::vector<std::string> debugLines() const;
 
     struct Benchmark {
         bool running = false;
@@ -1432,6 +1566,13 @@ private:
     std::map<int, MapPicture> mapTextures_;
     std::unordered_set<ChunkPos, ChunkPosHash> spawnerScanned_;  // loaded chunks already searched for spawner blocks
     std::unordered_set<ChunkPos, ChunkPosHash> lootScanned_;     // loaded chunks whose Chunk::pendingLoot has been moved into storages_
+    // What /fillbiome set: by dimension and chunk, the biome of each changed cell; and the grid each loaded chunk was last given.
+    std::map<std::tuple<int, int, int>, std::map<int, std::string>> biomeEdits_;
+    std::map<std::pair<int, int>, std::weak_ptr<const BiomeGrid>> biomeApplied_;
+    void applyBiomeEdits();
+    std::shared_ptr<const struct Dialog> dialogRequest_;
+    std::uint32_t dialogGeneration_ = 0;
+    bool writePlaced(int x, int y, int z, Block block);
     Player player_;
 
     Inventory inventory_;
@@ -1442,7 +1583,6 @@ private:
     std::vector<ActiveEffect> effects_;
     LodestoneTracker lastDeath_;  // where the player last died (present once they have)
     float absorption_ = 0.0f;
-    long long effectTicks_ = 0;
     double baseMovementSpeed_ = 0.10000000149011612;
     double baseJumpStrength_ = 0.41999998688697815;
     std::shared_ptr<WorldEdits> edits_ = std::make_shared<WorldEdits>();
@@ -1482,7 +1622,6 @@ private:
     bool dragonEggPlaced_ = false;                  // the egg of the first kill was put on the podium
     std::vector<int> dragonGatewayOrder_;           // the gateway ring indices not used yet (EnderDragonFight.gateways, shuffled)
     std::vector<std::array<int, 3>> endGatewayPositions_;  // the gateways placed in this visit (for their particles)
-    int gatewayCooldown_ = 0;                       // the ticks a gateway is dark after carrying the player (TheEndGatewayBlockEntity.teleportCooldown)
     std::unique_ptr<Mobs> mobSim_;  // the mobs that live in this world (singleplayer)
     int sinceAttack_ = 100;         // ticks since the player last swung at a mob (the attack cooldown)
     StepClock stepClock_;
@@ -1498,9 +1637,14 @@ private:
     int regenTimer_ = 0;       // The slow and the fast healing and the starving count in it
     float exhaustion_ = 0.0f;  // At more than 4 the saturation (then the food) goes down by one
     bool dead_ = false;
+    int deathTime_ = 0;  // ticks since death: the camera rolls over as the body falls (LivingEntity.deathTime)
     bool deathRequested_ = false;
+    int deathScore_ = 0;  // experienceScore at death, for the death screen
     std::string hurtCause_ = "generic";  // the message id of the last damage taken
     std::string attackerName_;           // the last mob that hit the player, and when
+    std::string attackerSpecies_;        // its id without the namespace (the killed_by statistic)
+    std::string attackerItem_;           // the name of the item it held, if that was named (the death message's ".item" form)
+    std::string fellFrom_;               // LivingEntity.lastClimbablePos, as FellFromLocation's id ("ladder"): what a fall is "from" until the player lands
     long long attackerTick_ = 0;
     std::string deathMessage_;
     void composeDeathMessage();  // (game_commands.cpp)
@@ -1605,6 +1749,16 @@ private:
     double loadElapsed_ = 0.0;       // seconds spent on the loading screen
     double minLoadSeconds_ = 0.0;    // test hook: hold the loading screen at least this long
     bool showDebug_ = false;
+    DebugEntries debugEntries_;
+    std::array<float, 240> frameSamples_{}, tickSamples_{};  // milliseconds, a frame each (the charts)
+    std::size_t sampleAt_ = 0;
+    bool profilerChart_ = false, fpsChart_ = false, networkChart_ = false, lightmapView_ = false;  // F3 + 1..4
+    double serverTickMs_ = 0.0;
+    bool profiling_ = false;  // F3 + L
+    double profilingLeft_ = 0.0;
+    std::vector<std::array<float, 4>> profile_;
+    double crashHeld_ = -1.0;  // seconds F3 + C has been down
+    bool debugOptionsRequested_ = false;
     bool debugHeld_ = false;            // F3 is down
     bool debugCombo_ = false;           // a chord (F3 + something) was used while it was down: letting go must not toggle the screen
     bool switcherRequested_ = false;
@@ -1636,6 +1790,7 @@ private:
     // player stands up (ServerPlayer.startSleepInBed, without the multiplayer wake rules).
     bool sleeping_ = false;
     int sleepTicks_ = 0;
+    bool wokeAfterLongSleep_ = false;  // set on the tick the player gets up after a full night's sleep; the mobs see it once
     bool sleepSpawnSet_ = false;
     std::array<double, 3> sleepBed_{};
     void beginSleep(int x, int y, int z);
@@ -1663,6 +1818,14 @@ private:
     mutable std::map<std::string, std::vector<std::string>> registryNames_;  // the ids of a registry, for the argument checks and the suggestions
     std::map<std::string, std::string> gameRules_;                           // game rules set by /gamerule (the others have their defaults)
     std::map<std::string, std::int64_t> stats_;                              // the statistics (see addStat), saved with the world
+    bool enteredNether_ = false;     // the player came into the Nether from the Overworld (ServerPlayer.enteredNetherPosition)
+    double enteredNetherX_ = 0.0, enteredNetherZ_ = 0.0;
+    bool fallStarted_ = false;       // a fall has begun (ServerPlayer.startingToFallPosition is set)
+    double fallStartY_ = 0.0;
+    bool levitating_ = false;        // the levitation effect is on (LevitationTrigger's start is where it began)
+    bool levitationTold_ = false;    // levitated has been told for this levitation
+    double levitationStartY_ = 0.0;
+    std::set<int> loveCause_;  // the animals a player fed into love (Animal.loveCause): the baby they make counts for that player's bred_animals
     std::set<std::string> advancements_;                                     // the advancements that are done ("story/mine_stone") and the criteria that are met ("story/mine_stone#cobblestone"), saved
     std::shared_ptr<const AdvancementTree> advancementTree_;                 // what the game's advancements are (read once)
     std::unique_ptr<DeferredLoads> deferred_;                                 // the reads still running on their threads while the world opens
@@ -1758,6 +1921,35 @@ private:
     std::unique_ptr<RemoteMenu> remoteMenu_;  // the container a server opened (kept after it is closed, so that nothing points at a menu that is gone)
     std::string remoteMenuTitle_;
     StyledText remoteMenuStyledTitle_;
+    struct SignEditTarget {
+        std::array<int, 3> pos{};
+        bool front = true;
+    };
+    // A glyph of a sign's text, its corners relative to the block.
+    struct SignQuad {
+        const Texture2D* page = nullptr;
+        std::array<std::array<float, 3>, 4> corners{};
+        std::array<float, 4> uv{};
+        std::array<float, 3> tint{};
+    };
+    struct SignMesh {
+        std::uint64_t revision = 0;
+        Block block{};
+        const Font* font = nullptr;
+        SignFrame frame;
+        std::array<std::vector<SignQuad>, 2> letters, outline;  // front, back
+        std::array<bool, 2> glows{};
+    };
+    bool useSign(ItemStack& stack, const BlockHit& hit);
+    void openSignEditor(const std::array<int, 3>& pos, bool front);
+    void buildSignFace(const SignFrame& frame, const SignText& text, bool front, const Font& font, std::vector<SignQuad>& letters, std::vector<SignQuad>& outline) const;
+    void renderSigns(const std::array<double, 3>& camPos);
+    Signs signs_;
+    std::map<std::array<int, 3>, SignMesh> signMeshes_;
+    std::optional<SignEditTarget> signEdit_;
+    bool signEditRequested_ = false;
+    int commandEditCart_ = -1;
+    bool commandEditRequested_ = false;
     BlockStorages storages_;                                // what the chests, furnaces ... of this world hold
     std::map<std::array<int, 3>, int> hopperCooldowns_;     // ticks until each hopper may move an item again
     SimpleContainer enderChest_{27};                        // the player's own ender chest (the same behind every ender chest block)
@@ -1806,6 +1998,8 @@ private:
     int beaconTickTimer_ = 0;                       // ticks to the next time every beacon hands its powers out (80, as the game's)
     Texture2D beaconBeamTexture_;                   // textures/entity/beacon/beacon_beam.png, tiled to 16 blocks' length
     bool beaconBeamTried_ = false;
+    Texture2D gatewayBeamTexture_;                  // textures/entity/end_portal/end_gateway_beam.png, tiled like the beacon's
+    bool gatewayBeamTried_ = false;
     Texture2D crystalBeamTexture_;                  // textures/entity/end_crystal/end_crystal_beam.png: the healing beam of the end crystals
     bool crystalBeamTried_ = false;
     Texture2D lecternBookTexture_;                  // textures/entity/enchantment/enchanting_table_book.png: the book lying on a lectern
@@ -1829,6 +2023,8 @@ private:
     std::vector<LocalMinecart> localMinecarts_;  // the carts put down in a world of this computer
     int nextMinecartId_ = 1;
     int ridingMinecartId_ = -1;      // the local cart the player sits in, or -1
+    std::vector<LocalStand> localStands_;      // the armor stands put down in a world of this computer
+    int nextStandId_ = 1;
     std::vector<LocalHanging> localHangings_;  // the paintings and item frames hung in a world of this computer
     std::vector<PaintingVariant> paintingVariants_;  // the game's pictures, read the first time one is placed
     bool paintingVariantsTried_ = false;

@@ -31,7 +31,9 @@ void testEndSpikes();
 void testLegacyRandom();
 void testHangingPlacement();
 void testEffectRules();
+void testEditLight();
 void testPlayerClimbable();
+void testSurvivalRules();
 void testFishingBobber();
 void testBrewingPotions();
 void testProjectileRules();
@@ -39,6 +41,7 @@ void testEnchanting();
 void testVillagers();
 void testAnimals();
 void testWeather();
+void testSigns();  // (test_logic_signs.cpp)
 void testSnowLayers();
 void testSnowfall();
 void testSnowMeltsInLight();

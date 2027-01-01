@@ -109,6 +109,15 @@ struct SavedHanging {
     ItemStack item;       // what a frame holds (empty for a painting)
 };
 
+// An armor stand put down in a dimension: where its feet are, its yaw, its flags (1 small, 4 arms, 8 no base plate) and what it wears and
+// holds: head, chest, legs, feet, main hand, off hand (an empty stack for an empty slot).
+struct SavedStand {
+    double x = 0.0, y = 0.0, z = 0.0;
+    float yaw = 0.0f;
+    int flags = 0;
+    std::array<ItemStack, 6> slots{};
+};
+
 // A boat that was put down in a dimension: what it is (its item/entity name, "oak_boat"), where, which way it points and how it was moving.
 struct SavedBoat {
     std::string type;
@@ -116,6 +125,7 @@ struct SavedBoat {
     float yaw = 0.0f;
     double vx = 0.0, vy = 0.0, vz = 0.0;
     float deltaRotation = 0.0f;
+    std::vector<std::pair<int, ItemStack>> items;  // (a chest boat's chest: slot, stack)
 };
 
 // A minecart that was put down in a dimension: what it is ("minecart", "chest_minecart"), where, which way it points and how it was moving.
@@ -125,6 +135,12 @@ struct SavedMinecart {
     double x = 0.0, y = 0.0, z = 0.0;
     float yaw = 0.0f;
     double vx = 0.0, vy = 0.0, vz = 0.0;
+    int fuel = 0;                   // a furnace cart's fuel ticks
+    double pushX = 0.0, pushZ = 0.0;  // a furnace cart's push
+    int fuse = -1;                    // a TNT cart's fuse (-1 when it is not lit)
+    std::string command;              // a command block cart's command
+    bool hopperEnabled = true;        // a hopper cart is off while its rail is lit (MinecartHopper.isEnabled)
+    std::vector<ItemStack> items;  // a chest cart's slots, by slot number (empty ones included; none for the other carts)
 };
 
 // A mod's own data for a world (falcon/game/mod_player.hpp is the player's half of the mod API): by mod id, a small key/value store of strings. It is
@@ -190,6 +206,7 @@ struct WorldSave {
     std::vector<SavedBoat> boats;  // the boats the player put down in this dimension
     std::vector<SavedMinecart> minecarts;  // the minecarts the player put down in this dimension
     std::vector<SavedHanging> hangings;  // the paintings and item frames hung in this dimension
+    std::vector<SavedStand> stands;      // the armor stands put down in this dimension
     std::map<std::string, std::string> gameRules;  // the game rules that differ from their defaults (/gamerule)
     int difficulty = -1;                           // -1: not stored
     std::map<std::string, std::int64_t> stats;     // the statistics ("custom/jump", "mined/stone", ...)
@@ -209,6 +226,7 @@ struct WorldSave {
     int rainTime = 0;          // ticks until the rain turns over
     int thunderTime = 0;       // ticks until the thunder turns over
     int clearWeatherTime = 0;  // ticks of clear sky /weather asked for
+    NbtTag signs;                                  // the signs' text (Signs::toNbt); type End: none stored
     NbtTag containers;                             // what the chests, furnaces ... hold (BlockStorages::toNbt); type End: none stored
     NbtTag maps;                                   // the maps of this dimension (MapStore::toNbt); type End: none stored
     std::vector<std::pair<int, ItemStack>> enderChest;  // (slot, stack) of the player's ender chest

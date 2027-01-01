@@ -17,6 +17,11 @@ inline float effectAttackDamageBonus(int amplifier) {
     return amplifier < 0 ? 0.0f : 3.0f * static_cast<float>(amplifier + 1);
 }
 
+// MobEffects.WEAKNESS: ATTACK_DAMAGE -4 a level.
+inline float effectAttackDamagePenalty(int amplifier) {
+    return amplifier < 0 ? 0.0f : 4.0f * static_cast<float>(amplifier + 1);
+}
+
 // Player.getDigSpeed: haste multiplies the dig speed by 1 + 0.2 a level, then mining fatigue by the game's own table for its level (0.3, 0.09,
 // 0.0027, then 8.1E-4). The two run at once only for a tamed wolf and a beacon, but the game multiplies them the same way.
 inline float effectDigSpeedMultiplier(int haste, int fatigue) {
@@ -52,6 +57,14 @@ inline double effectLevitationLift(int amplifier) {
 // luck * the entry's quality to its weight. A running luck effect at level I is a luck of 1; no effect at all is 0.
 inline float effectLuck(int amplifier) {
     return amplifier < 0 ? 0.0f : static_cast<float>(amplifier + 1);
+}
+
+// LivingEntity's ATTACK_SPEED: haste adds 0.1 a level and mining fatigue takes 0.1 a level off (the modifiers are ADD_MULTIPLIED_TOTAL, so they scale the base).
+inline float effectAttackSpeedMultiplier(int haste, int fatigue) {
+    float total = 0.0f;
+    if (haste >= 0) total += 0.1f * static_cast<float>(haste + 1);
+    if (fatigue >= 0) total -= 0.1f * static_cast<float>(fatigue + 1);
+    return 1.0f + total;
 }
 
 // The weight one loot pool entry has for a roll: LootPoolEntryContainer.getWeight, which the game works out with the player's luck.

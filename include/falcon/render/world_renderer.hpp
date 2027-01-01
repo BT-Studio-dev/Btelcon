@@ -35,6 +35,8 @@
 #include <vector>
 
 namespace falcon {
+
+class SavedRegions;
 namespace jvm {
 struct WorldSubmit;
 }
@@ -124,6 +126,9 @@ public:
     WorldRenderer(BlockModels& models, std::int64_t seed, TerrainStyle style, unsigned workerThreads, std::shared_ptr<const worldgen::OverworldGenerator> overworld = nullptr,
                   const std::filesystem::path& dataRoot = {});  // the world's data (with its data packs); empty: the game's own
     ~WorldRenderer();
+    // A world saved by Minecraft: its chunks are read from here, and the generator makes only those it has not. Set before any chunk job.
+    void setSavedChunks(std::shared_ptr<const SavedRegions> saved) { saved_ = std::move(saved); }
+    void setFlatColumn(std::vector<Block> column) { generator_.setFlatColumn(std::move(column)); flatWorld_ = true; }  // (Superflat; before any chunk job)
     WorldRenderer(const WorldRenderer&) = delete;
     WorldRenderer& operator=(const WorldRenderer&) = delete;
 
@@ -142,6 +147,7 @@ public:
         bool skylight = true;
         bool lods = false;  // levels of detail beyond the chunks (every generated dimension, not a server's world)
         int dimension = 0;  // 0 Overworld, 1 Nether, 2 End: the LODs' own store and style
+        std::shared_ptr<const SavedRegions> saved;  // (a world saved by Minecraft: this dimension's region files)
     };
     void enterDimension(DimensionWorld world);
     [[nodiscard]] Level& level() { return level_; }
@@ -171,7 +177,8 @@ public:
     // render distance's terrain fog, whichever ends first.
     [[nodiscard]] std::array<float, 2> fogRange(float renderDistanceBlocks) const {
         if (underwater_) return {waterFogStart_, waterFogEnd_};
-        return {std::min(envFogStart_, renderDistanceBlocks * 0.6f), std::min(envFogEnd_, renderDistanceBlocks)};
+        if (envFogEnd_ >= renderDistanceBlocks) return {renderDistanceBlocks * 0.6f, renderDistanceBlocks};
+        return {std::min(envFogStart_, renderDistanceBlocks * 0.6f), envFogEnd_};
     }
     // The Brightness option (0..1) that lifts the dark end of the light map.
     void setBrightness(float brightness) { brightness_ = brightness; }
@@ -185,6 +192,9 @@ public:
     }
     // The sky of this moment (world/day_cycle.hpp): its colours, the sun, the moon, the stars, and how much of the sky's light the night takes away. Call every frame.
     void setSky(const daycycle::Sky& sky) { skyState_ = sky; }
+    // ClientLevel.ClientLevelData.getHorizonHeight: a flat world's horizon is its bottom, not y 63, so no dark disc stands under its sky.
+    void setFlatWorld(bool flat) { flatWorld_ = flat; }
+    [[nodiscard]] bool flatWorld() const { return flatWorld_; }
     // The level's game time in ticks (GlobalSettingsUniform: GameTime = (ticks % 24000) / 24000): scrolls the End portal's starfield.
     void setGameTime(double ticks);
     // The level's total game time in ticks (Level.getGameTime), not wrapped to a day: block-entity animations
@@ -297,6 +307,8 @@ public:
     [[nodiscard]] SpriteRenderer& sprites() { return sprites_; }
     // The light map texture the sprite pass wants (sky light across, block light down), for a caller that begins that pass itself.
     [[nodiscard]] gl::GLuint lightmapTexture() const { return lightmapTex_; }
+    [[nodiscard]] const std::array<std::array<float, 3>, 256>& lightmapTexels() const { return lightmapTexels_; }  // (F3 + 4, F3 + S)
+    [[nodiscard]] bool multiDraw() const { return useMultiDraw_; }
     // The view and projection of the last frame drawn (the world is drawn relative to the camera): for drawing other things in it.
     [[nodiscard]] const Matrix4f& viewProjection() const { return lastViewProj_; }
     // The far plane the last frame was drawn with (a shader pack's depth reconstruction needs it).
@@ -349,6 +361,10 @@ public:
     [[nodiscard]] bool isBlockInRenderedChunk(int x, int z) const;
     // True if the chunk is rendered and currently in the view frustum / visible to the camera.
     [[nodiscard]] bool isChunkVisible(int chunkX, int chunkZ) const;
+    // Whether a box, given relative to the camera, is inside the view frustum of the last frame.
+    [[nodiscard]] bool isBoxInView(const std::array<float, 3>& lo, const std::array<float, 3>& hi) const { return lastFrustum_.mayContain(lo, hi); }
+    // The light map's colour for a block light and a sky light level (0..15), for what is coloured on the CPU.
+    [[nodiscard]] std::array<float, 3> lightmapColor(int block, int sky) const { return lightmapTexels_[static_cast<std::size_t>(std::clamp(block, 0, 15) * 16 + std::clamp(sky, 0, 15))]; }
 
     // Draws the sky and the blocks. The framebuffer must be cleared (depth too); this leaves depth test on. `afterOpaque` runs after the
     // opaque and cutout blocks and before the see-through ones: it is where the entities go, so water and glass blend over them as the game does.
@@ -473,6 +489,9 @@ private:
     void uploadMesh(MeshResult&& result);
     void dropSections(ChunkPos pos);
     void meshNow(const SectionKey& key);
+    // A quick light for just-edited cells (world/edit_light.hpp), written before they are meshed; requestLight's result replaces it.
+    void estimateLight(std::vector<std::array<int, 3>> cells);
+    std::vector<std::array<int, 3>> batchCells_;
     std::set<std::array<int, 3>> hidden_;
     [[nodiscard]] SectionNeighborhood meshSnapshot(const SectionKey& key) const;  // snapshotNeighborhood without the hidden blocks
     // The same section, made by a worker thread (for the end of a big batch). The old mesh is drawn until the new one is back; if an edit in the same chunk
@@ -484,6 +503,9 @@ private:
     void measureGpu(bool begin);
 
     BlockModels& models_;
+    std::shared_ptr<const SavedRegions> saved_;
+    // The chunk as Minecraft saved it, or null.
+    [[nodiscard]] std::shared_ptr<Chunk> savedChunk(ChunkPos pos) const;
     TerrainGenerator generator_;
     std::shared_ptr<const worldgen::OverworldGenerator> overworld_;
     std::shared_ptr<WorldEdits> edits_;            // what the player changed (see setEdits)
@@ -562,8 +584,9 @@ private:
     int heldLightAge_ = 0;          // frames since it was last made (chunks load and change around the player)
     unsigned blockEdits_ = 0;       // counts setBlock calls
     gl::GLint skyForward_ = -1, skyRight_ = -1, skyUp_ = -1, skyTan_ = -1, skyHorizon_ = -1, skyZenith_ = -1;
-    gl::GLint skySunDir_ = -1, skyAngle_ = -1, skyStars_ = -1, skyGlow_ = -1, skyMoon_ = -1, skyCelestial_ = -1;
+    gl::GLint skySunDir_ = -1, skyAngle_ = -1, skyStars_ = -1, skyGlow_ = -1, skyMoon_ = -1, skyVoid_ = -1, skyCelestial_ = -1;
     daycycle::Sky skyState_;
+    bool flatWorld_ = false;
     // The clouds and the world's little quads (a broken block's bits): the game's own cloud picture and, drawing the clouds, the cells of it that
     // are cloud (alpha 10 and over, as CloudRenderer reads it) and a white texel to shade the faces of each cell with.
     SpriteRenderer sprites_;
@@ -597,6 +620,7 @@ private:
     bool cloudsOn_ = false, cloudsThick_ = false;
     int cloudDistance_ = 128;
     [[nodiscard]] bool lightmapSkyChanged() const;
+    std::array<std::array<float, 3>, 256> lightmapTexels_{};  // the light map picture, kept for lightmapColor()
     std::array<float, 7> lightmapSky_{};  // the sky factor and colour and the ambient light the light map picture was made for
     gl::GLint lineViewProj_ = -1;
     gl::GLuint indexBuffer_ = 0;
@@ -814,6 +838,7 @@ private:
     float lastFarPlane_ = 512.0f;
     float packLodBlocks_ = 0.0f;
     IrisPipeline* iris_ = nullptr;
+    const void* meshedBlockIds_ = nullptr;  // the block id table the sections were last meshed with
     // The game's own pictures of the sun and of the moon's phase, for a pack's gbuffers_skytextured
     // (its `texture`): cut from the atlas the sky draws from, made only when a pack asks for them.
     Texture2D packSun_, packMoon_;

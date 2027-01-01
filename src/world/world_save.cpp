@@ -681,6 +681,15 @@ NbtTag saveToNbt(const WorldSave& save) {
             t.put("yaw", flt(static_cast<double>(b.yaw)));
             t.put("vx", dbl(b.vx)).put("vy", dbl(b.vy)).put("vz", dbl(b.vz));
             t.put("deltaRotation", flt(static_cast<double>(b.deltaRotation)));
+            if (!b.items.empty()) {
+                std::vector<NbtTag> items;
+                for (const auto& [slot, stack] : b.items) {
+                    NbtTag s = stackToNbt(stack);
+                    s.put("slot", integer(slot));
+                    items.push_back(std::move(s));
+                }
+                t.put("items", NbtTag::ofList(std::move(items)));
+            }
             boats.push_back(std::move(t));
         }
         root.put("boats", NbtTag::ofList(std::move(boats)));
@@ -693,6 +702,17 @@ NbtTag saveToNbt(const WorldSave& save) {
             t.put("x", dbl(c.x)).put("y", dbl(c.y)).put("z", dbl(c.z));
             t.put("yaw", flt(static_cast<double>(c.yaw)));
             t.put("vx", dbl(c.vx)).put("vy", dbl(c.vy)).put("vz", dbl(c.vz));
+            std::vector<NbtTag> items;
+            for (std::size_t slot = 0; slot < c.items.size(); ++slot) {
+                if (c.items[slot].isEmpty()) continue;
+                NbtTag item = stackToNbt(c.items[slot]);
+                item.put("slot", integer(static_cast<std::int64_t>(slot)));
+                items.push_back(std::move(item));
+            }
+            t.put("items", NbtTag::ofList(std::move(items)));
+            t.put("fuel", integer(c.fuel)).put("pushX", dbl(c.pushX)).put("pushZ", dbl(c.pushZ)).put("fuse", integer(c.fuse));
+            t.put("command", NbtTag::ofString(c.command));
+            t.put("Enabled", NbtTag::ofBool(c.hopperEnabled));
             minecarts.push_back(std::move(t));
         }
         root.put("minecarts", NbtTag::ofList(std::move(minecarts)));
@@ -708,6 +728,24 @@ NbtTag saveToNbt(const WorldSave& save) {
             hangings.push_back(std::move(t));
         }
         root.put("hangings", NbtTag::ofList(std::move(hangings)));
+    }
+    {
+        // An armor stand (SavedStand): where it stands, and each item it wears or holds with its slot number (an empty slot is not written).
+        std::vector<NbtTag> stands;
+        for (const SavedStand& s : save.stands) {
+            NbtTag t = NbtTag::compound();
+            t.put("x", dbl(s.x)).put("y", dbl(s.y)).put("z", dbl(s.z)).put("yaw", dbl(s.yaw)).put("flags", integer(s.flags));
+            std::vector<NbtTag> worn;
+            for (std::size_t slot = 0; slot < s.slots.size(); ++slot) {
+                if (s.slots[slot].isEmpty()) continue;
+                NbtTag item = stackToNbt(s.slots[slot]);
+                item.put("slot", integer(static_cast<std::int64_t>(slot)));
+                worn.push_back(std::move(item));
+            }
+            t.put("worn", NbtTag::ofList(std::move(worn)));
+            stands.push_back(std::move(t));
+        }
+        root.put("stands", NbtTag::ofList(std::move(stands)));
     }
     {
         // The mod entities that asked to be saved (world/mod_entity.hpp): whose they are, what they show, where they stand, how hurt they are, and
@@ -751,6 +789,7 @@ NbtTag saveToNbt(const WorldSave& save) {
         root.put("modEntities", NbtTag::ofList(std::move(modEntities)));
     }
     if (save.containers.type == NbtTag::Type::List) root.put("containers", save.containers);
+    if (save.signs.type == NbtTag::Type::List && !save.signs.items.empty()) root.put("signs", save.signs);
     if (save.maps.type == NbtTag::Type::List && !save.maps.items.empty()) root.put("maps", save.maps);
     {
         std::vector<NbtTag> ender;
@@ -933,6 +972,12 @@ void loadSaveNbt(const NbtTag& root, WorldSave& loaded) {
             b.vy = t.getDouble("vy");
             b.vz = t.getDouble("vz");
             b.deltaRotation = static_cast<float>(t.getDouble("deltaRotation"));
+            if (const NbtTag* items = t.get("items"); items != nullptr) {
+                for (const NbtTag& slot : items->items) {
+                    ItemStack stack = stackFromNbt(slot);
+                    if (!stack.isEmpty()) b.items.emplace_back(static_cast<int>(slot.getInt("slot", 0)), std::move(stack));
+                }
+            }
             loaded.boats.push_back(std::move(b));
         }
     }
@@ -948,6 +993,20 @@ void loadSaveNbt(const NbtTag& root, WorldSave& loaded) {
             c.vx = t.getDouble("vx");
             c.vy = t.getDouble("vy");
             c.vz = t.getDouble("vz");
+            c.fuel = static_cast<int>(t.getInt("fuel", 0));
+            c.fuse = static_cast<int>(t.getInt("fuse", -1));
+            c.command = t.getString("command");
+            c.hopperEnabled = t.getBool("Enabled", true);  // (an older save has no flag: a hopper cart is on)
+            c.pushX = t.getDouble("pushX");
+            c.pushZ = t.getDouble("pushZ");
+            if (const NbtTag* items = t.get("items"); items != nullptr && items->type == NbtTag::Type::List) {
+                for (const NbtTag& item : items->items) {
+                    const std::int64_t slot = item.getInt("slot", -1);
+                    if (slot < 0 || slot >= 27) continue;  // (a chest cart has 27 slots, MinecartChest.getContainerSize)
+                    if (c.items.size() <= static_cast<std::size_t>(slot)) c.items.resize(static_cast<std::size_t>(slot) + 1);
+                    c.items[static_cast<std::size_t>(slot)] = stackFromNbt(item);
+                }
+            }
             loaded.minecarts.push_back(std::move(c));
         }
     }
@@ -964,6 +1023,24 @@ void loadSaveNbt(const NbtTag& root, WorldSave& loaded) {
             h.rotation = static_cast<int>(t.getInt("rotation", 0)) & 7;
             h.item = stackFromNbt(t);  // (the frame's item sits in the same compound)
             loaded.hangings.push_back(std::move(h));
+        }
+    }
+    if (const NbtTag* stands = root.get("stands"); stands != nullptr && stands->type == NbtTag::Type::List) {
+        for (const NbtTag& t : stands->items) {
+            SavedStand s;
+            s.x = t.getDouble("x");
+            s.y = t.getDouble("y");
+            s.z = t.getDouble("z");
+            s.yaw = static_cast<float>(t.getDouble("yaw"));
+            s.flags = static_cast<int>(t.getInt("flags", 0));
+            if (const NbtTag* worn = t.get("worn"); worn != nullptr && worn->type == NbtTag::Type::List) {
+                for (const NbtTag& item : worn->items) {
+                    const std::int64_t slot = item.getInt("slot", -1);
+                    if (slot < 0 || slot >= static_cast<std::int64_t>(s.slots.size())) continue;
+                    s.slots[static_cast<std::size_t>(slot)] = stackFromNbt(item);
+                }
+            }
+            loaded.stands.push_back(std::move(s));
         }
     }
     if (const NbtTag* modEntities = root.get("modEntities"); modEntities != nullptr && modEntities->type == NbtTag::Type::List) {
@@ -1021,6 +1098,7 @@ void loadSaveNbt(const NbtTag& root, WorldSave& loaded) {
             loaded.modEntities.push_back(std::move(e));
         }
     }
+    if (const NbtTag* s = root.get("signs"); s != nullptr && s->type == NbtTag::Type::List) loaded.signs = *s;
     if (const NbtTag* c = root.get("containers"); c != nullptr && c->type == NbtTag::Type::List) loaded.containers = *c;
     if (const NbtTag* m = root.get("maps"); m != nullptr && m->type == NbtTag::Type::List) loaded.maps = *m;
     if (const NbtTag* ender = root.get("enderChest"); ender != nullptr) {

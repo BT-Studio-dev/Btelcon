@@ -23,7 +23,9 @@ int main() {
     testLegacyRandom();
     testHangingPlacement();
     testEffectRules();
+    testEditLight();
     testPlayerClimbable();
+    testSurvivalRules();
     testFishingBobber();
     testBrewingPotions();
     testProjectileRules();
@@ -31,6 +33,7 @@ int main() {
     testVillagers();
     testAnimals();
     testWeather();
+    testSigns();
     testSnowLayers();
     testSnowfall();
     testSnowMeltsInLight();

@@ -3,6 +3,7 @@
 
 #include "falcon/game/create_world_screen.hpp"
 #include "falcon/game/edit_world_screen.hpp"
+#include "falcon/world/new_world.hpp"
 #include "falcon/ui/confirm_screen.hpp"
 #include "falcon/game/menu_background.hpp"
 #include "falcon/util/text_util.hpp"
@@ -301,11 +302,6 @@ void SelectWorldScreen::updateButtons() {
     delete_->active = s->canDelete();
 }
 
-void SelectWorldScreen::notImplemented(const char* what) const {
-    falcon::log::line("'%s' pressed (not implemented yet)\n", what);
-    std::fflush(stdout);
-}
-
 void SelectWorldScreen::joinSelected() {
     const LevelSummary* s = selectedSummary();
     if (s == nullptr || !s->primaryActionActive()) return;
@@ -320,13 +316,12 @@ void SelectWorldScreen::joinSelected() {
         services_.startWorld(folder);
         return;
     }
-    // A world made by Minecraft keeps its blocks in region files, which Falcon cannot read yet. Say so, and offer
-    // a generated world with the same seed instead (the folder itself is never touched).
+    // A world made by Minecraft is read (its chunks, chests, signs and the player) and never written.
     navigator_.push(std::make_unique<ConfirmScreen>(
         navigator_, "This world was made by Minecraft",
-        "Falcon cannot read its blocks yet. It can open a generated world with the same seed instead; "
-        "nothing in the world's folder is changed, and changes you make are not saved.",
-        "Play generated world", services_.language.get("gui.cancel"), [this, folder](bool yes) {
+        "Falcon can read it but not save to it: nothing in the world's folder is changed, and what you do here is not kept. "
+        "Mobs are not read.",
+        "Play", services_.language.get("gui.cancel"), [this, folder](bool yes) {
             if (yes) services_.startWorld(folder);
         }));
 }
@@ -338,6 +333,23 @@ void SelectWorldScreen::editSelected() {
     navigator_.push(std::make_unique<EditWorldScreen>(navigator_, services_, id, [this](const std::string& folder) {
         selectAfterScan_ = folder;  // (the world may have a new folder name: read the list again and keep it selected)
         startScan();
+    }));
+}
+
+// SelectWorldScreen's Re-Create: Create New World, filled in with the chosen world's settings.
+void SelectWorldScreen::recreateSelected() {
+    const LevelSummary* s = selectedSummary();
+    if (s == nullptr || !s->canRecreate()) return;
+    const std::filesystem::path worldDir = savesDir() / pathFromUtf8(s->id);
+    std::optional<NewWorldSettings> settings = readNewWorldSettings(worldDir);
+    if (!settings) {
+        falcon::log::line("cannot re-create '%s': level.dat cannot be read\n", s->id.c_str());
+        return;
+    }
+    std::error_code ec;
+    const std::filesystem::path packs = std::filesystem::is_directory(worldDir / "datapacks", ec) ? worldDir / "datapacks" : std::filesystem::path();
+    navigator_.push(std::make_unique<CreateWorldScreen>(navigator_, services_, std::move(*settings), packs, [this](const std::string& folder) {
+        if (services_.startWorld) services_.startWorld(folder);
     }));
 }
 
@@ -377,7 +389,7 @@ void SelectWorldScreen::init() {
     addButton(text("selectWorld.create"), l.create, [this] { openCreateWorld(); });
     edit_ = &addButton(text("selectWorld.edit"), l.edit, [this] { editSelected(); });
     delete_ = &addButton(text("selectWorld.delete"), l.remove, [this] { deleteSelected(); });
-    recreate_ = &addButton(text("selectWorld.recreate"), l.recreate, [this] { notImplemented("re-create world"); });
+    recreate_ = &addButton(text("selectWorld.recreate"), l.recreate, [this] { recreateSelected(); });
     addButton(text("gui.back"), l.back, [this] { onClose(); });
 
     fillEntries();

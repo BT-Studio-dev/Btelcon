@@ -78,6 +78,14 @@ TemplateProcessors::Step readProcessor(const nlohmann::json& processor, const Bl
         step.protectedTag = processor.value("value", std::string{});
         return step;
     }
+    if (type == "capped") {
+        const auto delegate = processor.find("delegate");
+        if (delegate != processor.end()) step = readProcessor(*delegate, registry);
+        step.kind = TemplateProcessors::Step::Kind::Capped;
+        const auto limit = processor.find("limit");
+        step.limit = limit != processor.end() && limit->is_number() ? limit->get<int>() : 0;
+        return step;
+    }
     step.kind = TemplateProcessors::Step::Kind::RuleList;
     if (type != "rule") {
         static std::mutex notedMutex;
@@ -101,6 +109,9 @@ TemplateProcessors::Step readProcessor(const nlohmann::json& processor, const Bl
             rule.input = TemplateProcessors::Rule::Input::RandomBlockMatch;
             rule.inputBlock = withoutNamespace(predicate.value("block", std::string{}));
             rule.probability = predicate.value("probability", 1.0f);
+        } else if (predicateType == "tag_match" && withoutNamespace(predicate.value("tag", std::string{})) == "trail_ruins_replaceable") {
+            rule.input = TemplateProcessors::Rule::Input::BlockMatch;  // (the tag's one block)
+            rule.inputBlock = "gravel";
         } else if (predicateType != "always_true") {
             continue;  // (a predicate this port does not know: the rule never matches)
         }
@@ -193,8 +204,25 @@ std::int64_t positionSeed(int x, int y, int z) {
 
 // Mirror.FRONT_BACK, which is the mirror the game's structures use: it flips the x axis, so a state's east and west swap and
 // a stair's handedness turns over (Mirror.getRotation is a half turn for the blocks that face along that axis).
-Block mirrorBlockState(const BlockRegistry& registry, Block state) {
+Block mirrorBlockState(const BlockRegistry& registry, Block state, bool leftRight) {
     Block out = state;
+    if (const std::string_view hinge = registry.get(out, "hinge"); !hinge.empty()) out = registry.with(out, "hinge", hinge == "left" ? "right" : "left");
+    if (leftRight) {  // north and south change places; a stair's shape turns with it only when it faces into the mirror
+        if (const std::string_view facing = registry.get(out, "facing"); facing == "north" || facing == "south") {
+            out = registry.with(out, "facing", facing == "north" ? "south" : "north");
+            const std::string_view shape = registry.get(out, "shape");
+            if (shape == "inner_left") out = registry.with(out, "shape", "inner_right");
+            else if (shape == "inner_right") out = registry.with(out, "shape", "inner_left");
+            else if (shape == "outer_left") out = registry.with(out, "shape", "outer_right");
+            else if (shape == "outer_right") out = registry.with(out, "shape", "outer_left");
+        }
+        const std::string north(registry.get(out, "north")), south(registry.get(out, "south"));
+        if (!north.empty() && !south.empty()) {
+            out = registry.with(out, "north", south);
+            out = registry.with(out, "south", north);
+        }
+        return out;
+    }
     if (const std::string_view facing = registry.get(out, "facing"); facing == "east" || facing == "west") {
         out = registry.with(out, "facing", facing == "east" ? "west" : "east");
     }
@@ -217,24 +245,34 @@ PlacementStats placeTemplate(const StructureTemplate& templ, const TemplateProce
                              int zeroY, int zeroZ, int rotation, const PlacementTarget& target, int mirror, int palette) {
     PlacementStats stats;
     const int quarter = rotation & 3;
+    bool capped = false;
+    for (const TemplateProcessors::Step& step : processors.steps) capped = capped || step.kind == TemplateProcessors::Step::Kind::Capped;
+    struct Written {
+        int x, y, z;
+        Block state;  // before the turn, as the processors see it
+    };
+    std::vector<Written> written;
     // StructurePlaceSettings.getRandomPalette: a template with several palettes (a shipwreck's eight woods) places the one the
     // caller drew for this piece.
     const std::vector<std::string>& states = templ.allPalettes.size() > 1 ? templ.allPalettes[static_cast<std::size_t>(palette) % templ.allPalettes.size()] : templ.palette;
     for (const StructureTemplate::Block& block : templ.blocks) {
         // StructureTemplate.transform mirrors the position before it turns it (Mirror.FRONT_BACK: x = -x).
-        const int bx = mirror != 0 ? -block.x : block.x;
-        const std::array<int, 3> local = rotateAboutCorner(bx, block.y, block.z, quarter);
+        const int bx = mirror == 2 ? -block.x : block.x;
+        const int bz = mirror == 1 ? -block.z : block.z;
+        const std::array<int, 3> local = rotateAboutCorner(bx, block.y, bz, quarter);
         const int x = zeroX + local[0], y = zeroY + local[1], z = zeroZ + local[2];
         const std::string& paletteText = states[block.palette];
         // BlockIgnoreProcessor.STRUCTURE_BLOCK: a structure block is never placed.
         if (paletteText.rfind("minecraft:structure_block", 0) == 0) continue;
         Block state = registry.parse(paletteText).value_or(Block::Air);
         if (paletteText.rfind("minecraft:jigsaw", 0) == 0) {
+            // (a final_state of structure_void places nothing: JigsawReplacementProcessor returns no block)
             // JigsawReplacementProcessor: the connector is replaced by its block entity's final_state (air when the file
             // does not write one), and the element's own processors then run on that state.
             state = Block::Air;
             if (block.tag >= 0) {
                 const std::string finalState = templ.tags[static_cast<std::size_t>(block.tag)].getString("final_state");
+                if (finalState == "minecraft:structure_void") continue;
                 if (!finalState.empty() && finalState != "minecraft:air") state = registry.parse(finalState).value_or(Block::Air);
             }
         }
@@ -252,7 +290,7 @@ PlacementStats placeTemplate(const StructureTemplate& templ, const TemplateProce
                     const Block existing = target.existing(x, y, z);
                     if (tags->contains(step.protectedTag, registry.state(existing).block)) dropped = true;
                 }
-            } else {
+            } else if (step.kind == TemplateProcessors::Step::Kind::RuleList) {
                 if (step.rules.empty()) continue;
                 if (!haveDice) {
                     positionDice = JavaRandom(positionSeed(x, y, z));
@@ -272,9 +310,10 @@ PlacementStats placeTemplate(const StructureTemplate& templ, const TemplateProce
             if (dropped) break;
         }
         if (dropped || (processors.ignoreAir && state == Block::Air)) continue;
+        if (capped) written.push_back({x, y, z, state});
         // StructurePlaceSettings' processors run on the template's own state; the world state written is the mirrored and
         // turned one (Mirror then Rotation, as the game orders them).
-        if (mirror != 0) state = mirrorBlockState(registry, state);
+        if (mirror != 0) state = mirrorBlockState(registry, state, mirror == 1);
         const Block placedState = rotateBlockState(registry, state, quarter);
         target.set(x, y, z, placedState);
         // A block entity's NBT travels with the block it was written on; a jigsaw connector's NBT belongs to the connector.
@@ -293,6 +332,33 @@ PlacementStats placeTemplate(const StructureTemplate& templ, const TemplateProce
             stats.maxX = std::max(stats.maxX, x);
             stats.maxY = std::max(stats.maxY, y);
             stats.maxZ = std::max(stats.maxZ, z);
+        }
+    }
+    // CappedProcessor.finalizeProcessing: the piece's blocks in an order shuffled by the level seed at the piece's
+    // position, the delegate run on each until `limit` of them have changed. A changed block is set a second time.
+    for (const TemplateProcessors::Step& step : processors.steps) {
+        if (step.kind != TemplateProcessors::Step::Kind::Capped || written.empty()) continue;
+        JavaRandom root(target.levelSeed);
+        const std::int64_t factory = root.nextLong();
+        JavaRandom random(positionSeed(zeroX, zeroY, zeroZ) ^ factory);
+        std::vector<std::size_t> order(written.size());
+        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+        for (std::size_t i = order.size(); i > 1; --i) std::swap(order[i - 1], order[static_cast<std::size_t>(random.nextInt(static_cast<std::int32_t>(i)))]);
+        int changed = 0;
+        for (const std::size_t index : order) {
+            if (changed >= step.limit) break;
+            const Written& block = written[index];
+            const std::string name = registry.type(block.state).name;
+            JavaRandom dice(positionSeed(block.x, block.y, block.z));
+            for (const TemplateProcessors::Rule& rule : step.rules) {
+                if (rule.input != TemplateProcessors::Rule::Input::Any && rule.inputBlock != name) continue;
+                if (rule.input == TemplateProcessors::Rule::Input::RandomBlockMatch && !(dice.nextFloat() < rule.probability)) continue;
+                if (rule.output != block.state) {
+                    target.set(block.x, block.y, block.z, rule.output);
+                    ++changed;
+                }
+                break;
+            }
         }
     }
     return stats;

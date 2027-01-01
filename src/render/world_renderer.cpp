@@ -1,4 +1,5 @@
 #include "falcon/render/world_renderer.hpp"
+#include "falcon/world/vanilla_world.hpp"
 #include "falcon/gfx/gfx_backend.hpp"
 #include "falcon/gfx/iris_pipeline.hpp"
 #include "falcon/util/log.hpp"
@@ -312,6 +313,7 @@ uniform vec2 uAngle;                   // sin and cos of the sun's angle: the st
 uniform float uStars;                  // how bright the stars are, 0..1
 uniform vec4 uGlow;                    // the sunrise or sunset at the horizon: colour, strength
 uniform float uMoon;                   // phase: 0 full ... 4 new
+uniform float uVoid;                   // 1 with the eye under the horizon's height: the game's dark disc below
 uniform sampler2D uCelestial;          // the sun (slot 0) and the moon's eight faces (slots 1..8, by phase), 32 x 32 each, one under another
 out vec4 frag;
 float hash13(vec3 p) {
@@ -325,6 +327,10 @@ void main() {
         vec3 a = abs(d);
         vec2 uv = a.x > a.y && a.x > a.z ? d.zy / a.x : (a.y > a.z ? d.xz / a.y : d.xy / a.z);
         frag = vec4(textureLod(uCelestial, fract((uv * 0.5 + 0.5) * 16.0), 0.0).rgb * (40.0 / 255.0), 1.0);
+        return;
+    }
+    if (uVoid > 0.5 && d.y < 0.0) {  // SkyRenderer.renderDarkDisc
+        frag = vec4(uHorizon * (1.0 - clamp(-d.y * 16.0, 0.0, 1.0)), 1.0);
         return;
     }
     float t = clamp(d.y, 0.0, 1.0);
@@ -361,7 +367,7 @@ void main() {
         // is x cross y with y towards the body, and the moon's picture is turned half round (so is its uv).
         vec3 across = vec3(0.0, 0.0, 1.0);
         float toSun = dot(d, uSunDir);
-        if (toSun > 0.9) {
+        if (toSun > 0.9 && d.y > 0.0) {  // (neither shows below the horizon)
             vec2 q = vec2(dot(d, across), dot(d, cross(across, uSunDir))) * (100.0 / toSun) / 30.0;
             if (abs(q.x) < 1.0 && abs(q.y) < 1.0) {
                 vec4 t = textureLod(uCelestial, vec2(q.x * 0.5 + 0.5, (q.y * 0.5 + 0.5) / 9.0), 0.0);  // (inside an if: no derivatives wanted)
@@ -369,7 +375,7 @@ void main() {
             }
         }
         float toMoon = -toSun;
-        if (toMoon > 0.95) {
+        if (toMoon > 0.95 && d.y > 0.0) {
             vec2 q = vec2(dot(d, across), dot(d, cross(across, -uSunDir))) * (100.0 / toMoon) / 20.0;
             if (abs(q.x) < 1.0 && abs(q.y) < 1.0) {
                 vec4 t = textureLod(uCelestial, vec2(0.5 - q.x * 0.5, (0.5 - q.y * 0.5 + 1.0 + uMoon) / 9.0), 0.0);
@@ -545,6 +551,19 @@ void WorldRenderer::selectWorldPrograms(bool endPortal) {
     portalBound_ = endPortal;
 }
 
+std::shared_ptr<Chunk> WorldRenderer::savedChunk(ChunkPos pos) const {
+    if (!saved_) return nullptr;
+    const worldgen::OverworldGenerator* generator = overworld_.get();
+    std::function<int(std::string_view)> biome;
+    if (generator != nullptr) {
+        biome = [generator](std::string_view name) {
+            const auto id = generator->biomes().find(name);
+            return id == worldgen::kNoBiome ? 0 : static_cast<int>(id);
+        };
+    }
+    return saved_->load(pos.x, pos.z, models_.registry(), biome);
+}
+
 WorldRenderer::WorldRenderer(BlockModels& models, std::int64_t seed, TerrainStyle style, unsigned workerThreads,
                              std::shared_ptr<const worldgen::OverworldGenerator> overworld, const std::filesystem::path& dataRoot)
     : models_(models),
@@ -566,6 +585,7 @@ WorldRenderer::WorldRenderer(BlockModels& models, std::int64_t seed, TerrainStyl
     skySunDir_ = sky_.uniform("uSunDir");
     skyAngle_ = sky_.uniform("uAngle");
     skyStars_ = sky_.uniform("uStars");
+    skyVoid_ = sky_.uniform("uVoid");
     skyGlow_ = sky_.uniform("uGlow");
     skyMoon_ = sky_.uniform("uMoon");
     skyCelestial_ = sky_.uniform("uCelestial");
@@ -744,8 +764,10 @@ void WorldRenderer::ensurePackCelestial() {
 }
 
 void WorldRenderer::setGameTime(double ticks) {
-    double phase = std::fmod(ticks, 24000.0);
-    if (phase < 0.0) phase += 24000.0;
+    // The game wraps this every day, and the portal's layers jump as it does; a longer lap keeps them scrolling on.
+    constexpr double kLap = 24000.0 * 64.0;
+    double phase = std::fmod(ticks, kLap);
+    if (phase < 0.0) phase += kLap;
     endPortalTime_ = static_cast<float>(phase / 24000.0);
 }
 
@@ -1009,9 +1031,13 @@ void WorldRenderer::requestChunk(ChunkPos pos, float priority, bool forTheLods) 
         bool published = false;
         if (dx * dx + dz * dz <= far * far || inZoom(pos, true) || (forTheLods && dx * dx + dz * dz <= fillFar * fillFar)) {  // else: the player moved on
             const bool pipeline = overworld_ && pipeline_ && !forTheLods;
+            std::shared_ptr<Chunk> fromDisk;
             if (std::shared_ptr<Chunk> cached = chunkCache_.take(pos)) {
                 chunk = std::move(cached);  // it was here before: its blocks (and anything the player changed) come back from the small copy
                 publish(pos, std::move(chunk));
+                published = true;
+            } else if ((fromDisk = savedChunk(pos))) {
+                publish(pos, std::move(fromDisk));
                 published = true;
             } else if (pipeline) {
                 // The game's own model (world/proto_window.hpp): this chunk's features run once, into the eight chunks
@@ -1027,6 +1053,10 @@ void WorldRenderer::requestChunk(ChunkPos pos, float priority, bool forTheLods) 
                 bool gotPos = false;
                 for (ProtoWindow::Finished& f : finished) {
                     if (f.pos == pos) gotPos = true;
+                    if (std::shared_ptr<Chunk> theirs = savedChunk(f.pos)) {  // (what Minecraft saved, not what was just made over it)
+                        publish(f.pos, std::move(theirs));
+                        continue;
+                    }
                     // The buildings last, on the chunk they belong to (a pyramid clears the grass and trees where it stands).
                     // Every chunk is handed out once, so this is the one place they are drawn.
                     if (build_) build_(*f.chunk, f.pos.x, f.pos.z);
@@ -2124,6 +2154,7 @@ void WorldRenderer::enterDimension(DimensionWorld world) {
     edits_ = std::move(world.edits);
     skylight_ = world.skylight;
     lodsAllowed_ = world.lods;
+    saved_ = std::move(world.saved);
     dimension_ = world.dimension;
     realSummaries_.clear();
     realDirty_.clear();

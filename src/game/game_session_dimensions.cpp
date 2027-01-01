@@ -1,6 +1,8 @@
 // GameSession: the dimensions. The Overworld, the Nether and the End each have a generator, the blocks the player changed in them, the items, mobs and containers that are in them, and a
 // file of their own; the player is in one of them at a time, and travelling to another puts the loading screen up while its chunks are made.
 #include "falcon/game/game_session.hpp"
+#include "falcon/world/vanilla_world.hpp"
+#include "falcon/util/text_util.hpp"
 #include "falcon/util/log.hpp"
 #include "game_session_internal.hpp"
 
@@ -67,8 +69,10 @@ bool GameSession::prepareDimension(int dimension) {
         dim.boats = std::move(saved.boats);
         dim.minecarts = std::move(saved.minecarts);
         dim.hangings = std::move(saved.hangings);
+        dim.stands = std::move(saved.stands);
         dim.modEntities = std::move(saved.modEntities);
         dim.containers = std::move(saved.containers);
+        dim.signs = std::move(saved.signs);
         dim.maps = std::move(saved.maps);  // (the maps of this dimension: their pixels and where they are)
         dim.mobs = std::move(saved.mobs);
         dim.modData = std::move(saved.modData);  // (what the mods kept in this dimension before)
@@ -85,8 +89,10 @@ void GameSession::stashDimension() {
     dim.boats = savedBoats();
     dim.minecarts = savedMinecarts();
     dim.hangings = savedHangings();
+    dim.stands = savedStands();
     dim.modEntities = savedModEntities();  // (the mod entities belong to the level they were summoned in, as the displays do)
     dim.containers = storages_.toNbt();
+    dim.signs = signs_.toNbt();
     dim.maps = maps_.toNbt();
     if (mobSim_) dim.mobs = mobSim_->toNbt();
     dim.modData = modData_.data();
@@ -100,6 +106,15 @@ void GameSession::travelTo(int dimension, double x, double y, double z, bool por
         return;
     }
     if (dimension == dimension_) return;
+    // ServerPlayer.enteredNetherPosition: where the player went into the Nether from the Overworld, and how far from there they are when they come back.
+    if (dimension_ == 0 && dimension == 1) {
+        enteredNether_ = true;
+        enteredNetherX_ = player_.x;
+        enteredNetherZ_ = player_.z;
+    } else if (dimension_ == 1 && dimension == 0) {
+        if (enteredNether_) advancementEvent("nether_travel", {}, {}, {}, {}, {}, {}, -1, std::hypot(x - enteredNetherX_, z - enteredNetherZ_));
+        enteredNether_ = false;
+    }
     closeOpenMenuForWorldChange();  // (a window that was left open cannot follow to the other dimension)
     stashDimension();
     dimension_ = dimension;
@@ -107,6 +122,9 @@ void GameSession::travelTo(int dimension, double x, double y, double z, bool por
     DimensionState& dim = dims_[static_cast<std::size_t>(dimension)];
     itemEntities_.clear();
     pickups_.clear();
+    signs_.fromNbt(dim.signs);
+    signMeshes_.clear();
+    signEdit_.reset();
     storages_.fromNbt(dim.containers);  // (a list, as toNbt writes it; an empty or missing one clears the map in fromNbt)
     maps_.clear();
     maps_.fromNbt(dim.maps);  // (a map belongs to the level it pictures, as MapItemSavedData does)
@@ -122,6 +140,7 @@ void GameSession::travelTo(int dimension, double x, double y, double z, bool por
     loadBoats(dim.boats);
     loadMinecarts(dim.minecarts);
     loadHangings(dim.hangings);
+    loadStands(dim.stands);
     loadModEntities(dim.modEntities);
     modData_.load(dim.modData);  // (what the mods keep of the dimension that is now open)
     if (physics_) physics_->reset();
@@ -148,6 +167,10 @@ void GameSession::travelTo(int dimension, double x, double y, double z, bool por
         if (dims_[0].decorator) const_cast<Decorator&>(*dims_[0].decorator).activateBeard();
     } else if (dim.activateBeard) {
         dim.activateBeard();
+    }
+    if (!info_.remote && !info_.madeByFalcon) {
+        const std::filesystem::path regions = SavedRegions::regionFolder(services_.gameDir / "saves" / pathFromUtf8(info_.folder), dimension);
+        if (!regions.empty()) world.saved = std::make_shared<SavedRegions>(regions);
     }
     renderer_.enterDimension(std::move(world));
     particles_.clear();  // (they belonged to the dimension that was just left)
@@ -201,6 +224,71 @@ void GameSession::completeArrival() {
 }
 
 // The sky the camera sees in the Nether and the End: no sun, no moon; a fog colour that comes from the biome in the Nether and is fixed in the End.
+float GameSession::fogBrightness(const Camera& cam) const {
+    if (hasEffect("blindness") || hasEffect("darkness")) return 0.0f;
+    // ClientLevelData.voidDarknessOnsetRange: over the last 32 blocks above the bottom of the world (1 in a flat one).
+    const float range = renderer_.flatWorld() ? 1.0f : 32.0f;
+    const float bottom = dimension_ == 0 ? static_cast<float>(kMinY) : 0.0f;
+    const float dark = std::clamp((range + bottom - static_cast<float>(cam.y)) / range, 0.0f, 1.0f);
+    return (1.0f - dark) * (1.0f - dark);
+}
+
+void GameSession::applyAtmosphere(daycycle::Sky& sky, const Camera& cam) {
+    const auto mix = [](std::array<float, 3>& into, const std::array<float, 3>& to, float t) {
+        for (std::size_t i = 0; i < 3; ++i) into[i] += (to[i] - into[i]) * t;
+    };
+    const worldgen::OverworldGenerator* gen = activeGenerator();
+    if (dimension_ == 0 && gen != nullptr) {
+        // A biome's sky_color and fog_color take the place of the dimension's (#78a7ff, #c0d8ff), under the same hour of the day.
+        const std::array<float, 3> baseSky{120.0f / 255.0f, 167.0f / 255.0f, 1.0f}, baseFog{192.0f / 255.0f, 216.0f / 255.0f, 1.0f};
+        std::array<float, 3> skyScale{}, fogScale{};
+        for (int dz = -16; dz <= 16; dz += 16) {
+            for (int dx = -16; dx <= 16; dx += 16) {
+                const WaterFog& b = waterFogs_.forBiome(
+                    gen->biomeNameAt(static_cast<int>(std::floor(cam.x)) + dx, static_cast<int>(std::floor(cam.y)), static_cast<int>(std::floor(cam.z)) + dz));
+                for (std::size_t i = 0; i < 3; ++i) {
+                    skyScale[i] += (b.sky ? (*b.sky)[i] / baseSky[i] : 1.0f) / 9.0f;
+                    fogScale[i] += (b.fog ? (*b.fog)[i] / baseFog[i] : 1.0f) / 9.0f;
+                }
+            }
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(now - atmosphereAt_).count();
+        atmosphereAt_ = now;
+        const float blend = static_cast<float>(1.0 - std::exp(-std::max(0.0, seconds) / 2.0));  // (a long gap, as on entering, takes it all at once)
+        mix(biomeSkyScale_, skyScale, blend);
+        mix(biomeFogScale_, fogScale, blend);
+        for (std::size_t i = 0; i < 3; ++i) {
+            sky.zenith[i] *= biomeSkyScale_[i];
+            sky.horizon[i] *= biomeFogScale_[i];
+        }
+    }
+    const int chunks = renderDistance();
+    if (dimension_ == 0) {
+        if (chunks >= 4) {
+            // Looking towards the sun at dawn or dusk, the fog takes its colour.
+            const float towards = static_cast<float>(cam.look.forward()[0]) * (sky.sunDir[0] < 0.0f ? -1.0f : 1.0f);
+            if (towards > 0.0f && sky.glow[3] > 0.0f) mix(sky.horizon, {sky.glow[0], sky.glow[1], sky.glow[2]}, towards * sky.glow[3]);
+        }
+        // The shorter the render distance, the more of the sky's colour the fog has (sky_fog_end_distance is 512 blocks).
+        const float end = std::min(512.0f / 16.0f, static_cast<float>(chunks));
+        mix(sky.horizon, sky.zenith, 1.0f - std::pow(std::clamp(0.25f + 0.75f * end / 32.0f, 0.25f, 1.0f), 0.25f));
+    }
+    const float brightness = fogBrightness(cam);
+    for (float& c : sky.horizon) c *= brightness;
+    if (hasEffect("blindness") || hasEffect("darkness")) {  // the fog closes in over the sky too
+        sky.zenith = sky.horizon;
+        sky.glow = {0.0f, 0.0f, 0.0f, 0.0f};
+        sky.sunDir = {0.0f, 0.0f, 0.0f};
+        sky.stars = 0.0f;
+    } else if (hasEffect("night_vision")) {  // brightened until its strongest channel is full
+        const float top = std::max({sky.horizon[0], sky.horizon[1], sky.horizon[2]});
+        if (top > 0.0f) {
+            for (float& c : sky.horizon) c /= top;
+        }
+    }
+}
+
 daycycle::Sky GameSession::dimensionSky(const Camera& cam) const {
     daycycle::Sky sky;
     sky.sunDir = {0.0f, 0.0f, 0.0f};

@@ -75,6 +75,12 @@ int GameSession::hurtMobsOfType(const std::string& species, float amount) {
 }
 
 namespace {
+
+// Blocks.java's noTerrainParticles(): nothing flies off these when they are hit or broken.
+bool throwsBits(const BlockRegistry& registry, Block block) {
+    const std::string& name = registry.type(block).name;
+    return name != "fire" && name != "soul_fire" && name != "structure_void";
+}
 // Mth.sin/Mth.cos(D)F: the yaw in float radians, the sine and cosine rounded back to float like the game's helpers.
 struct YawDir {
     double sin = 0.0, cos = 0.0;
@@ -95,7 +101,8 @@ MeleeResult GameSession::blowDamage(bool targetLiving, std::string_view victimSp
     MeleeAttacker attacker;
     // MobEffects.DAMAGE_BOOST puts +3 on the ATTACK_DAMAGE attribute a level (the "effect.strength" modifier): it is part of the base the cooldown scales.
     attacker.attackDamage = (held.isEmpty() ? 1.0f : held.type().attackDamage()) + effectAttackDamageBonus(effectAmplifier("strength"));
-    attacker.attackSpeed = held.isEmpty() ? 4.0f : held.type().attackSpeed();
+    attacker.attackDamage = std::max(0.0f, attacker.attackDamage - effectAttackDamagePenalty(effectAmplifier("weakness")));
+    attacker.attackSpeed = (held.isEmpty() ? 4.0f : held.type().attackSpeed()) * effectAttackSpeedMultiplier(effectAmplifier("haste"), effectAmplifier("mining_fatigue"));
     attacker.ticksSinceAttack = sinceAttack_;
     attacker.fallDistance = player_.fallDistance;
     attacker.onGround = player_.onGround;
@@ -223,7 +230,7 @@ void GameSession::attackMob(int id) {
     if (mobSim_ != nullptr) {
         if (const Mob* victim = mobSim_->find(id); victim != nullptr) healthBefore = victim->health;
     }
-    const bool hurtLanded = mobSim_ != nullptr && mobSim_->hurt(id, result.damage, player_.x, player_.z, 0.4f, true);
+    const bool hurtLanded = mobSim_ != nullptr && mobSim_->hurt(id, result.damage, player_.x, player_.z, 0.4f, true, false, killerLooting());
     if (!hurtLanded) {  // Player.attack's else branch: PLAYER_ATTACK_NODAMAGE on the server-side channel (at the player)
         playWorldSound("entity.player.attack.nodamage", SoundSource::Players, 1.0f, 1.0f);
         return;
@@ -321,6 +328,7 @@ void GameSession::attackMob(int id) {
             if (m.id == id && (m.dead() || ((m.species->traits & kMobDragon) != 0 && m.dragonPhase == 9))) {
                 ++stats_["custom/mob_kills"];
                 ++stats_["killed/" + species];
+                advancementEvent("player_killed_entity", species);
             }
         }
     }
@@ -331,7 +339,7 @@ void GameSession::attackMob(int id) {
 // The attack indicator and the damage of a hit are both this.
 float GameSession::attackStrengthScale() {
     const ItemStack& held = inventory_.selectedItem();
-    const float speed = held.isEmpty() ? 4.0f : held.type().attackSpeed();
+    const float speed = (held.isEmpty() ? 4.0f : held.type().attackSpeed()) * effectAttackSpeedMultiplier(effectAmplifier("haste"), effectAmplifier("mining_fatigue"));
     return std::clamp((static_cast<float>(sinceAttack_) + static_cast<float>(partialTick_)) / (20.0f / speed), 0.0f, 1.0f);
 }
 
@@ -354,7 +362,7 @@ void GameSession::damageHeldTool(int amount) {
 // tint source at all; foliage, stems, sugar cane and water take their biome's colour.
 void GameSession::spawnBlockBreakParticles(Block broken, int x, int y, int z) {
     const StateRender& state = models_.render(broken);
-    if (registry_->isAir(broken)) return;
+    if (registry_->isAir(broken) || !throwsBits(*registry_, broken)) return;
     std::uint32_t tint = 0xFFFFFF;
     if (registry_->type(broken).name != "grass_block") {
         int biome = -1;
@@ -368,6 +376,7 @@ void GameSession::spawnBlockBreakParticles(Block broken, int x, int y, int z) {
 
 // ParticleEngine.crack: while a block is being dug, a smaller bit of it flies off the face being hit every tick.
 void GameSession::crackParticle(Block block, int x, int y, int z, int face) {
+    if (!throwsBits(*registry_, block)) return;
     const StateRender& state = models_.render(block);
     double at[3] = {x + 0.1 + randomFloat() * 0.8, y + 0.1 + randomFloat() * 0.8, z + 0.1 + randomFloat() * 0.8};
     if (face == kDown) at[1] = y - 0.1;
@@ -394,8 +403,6 @@ void GameSession::dropPotSides(const std::string& sherds, int x, int y, int z) {
         popItem(sherds.substr(at + 10, end - at - 10).c_str(), 1, x, y, z);
     }
     if (sides < 4) popItem("brick", 4 - sides, x, y, z);
-    const std::array<double, 3> where = {x + 0.5, y + 0.5, z + 0.5};
-    playWorldSound("block.decorated_pot.shatter", SoundSource::Blocks, 1.0f, 1.0f, &where);
 }
 
 // DecoratedPotBlock.onProjectileHit: what flies into a pot shatters it (the game rule projectiles_can_break_blocks); what it held spills.
@@ -409,6 +416,11 @@ void GameSession::shatterPot(int x, int y, int z) {
         if (const auto water = registry_->find("water")) left = *water;
     }
     spawnBlockBreakParticles(pot, x, y, z);
+    {  // the pot's own break sound, heard where it was: a cracked pot shatters (playBlockSound picks it from the state)
+        const std::array<double, 3> where = {x + 0.5, y + 0.5, z + 0.5};
+        const BlockType& potType = registry_->type(pot);
+        playBlockSound(pot, "break", breakOrPlaceMix(potType.soundVolume, potType.soundPitch), SoundSource::Blocks, &where);
+    }
     setBlock(x, y, z, left);
     if (gameRuleOn("block_drops")) dropPotSides(sherds, x, y, z);
 }
@@ -494,7 +506,7 @@ bool GameSession::useFireStarter(const std::string& item, const BlockHit& hit) {
     };
     if (behaviours_->isTnt(index)) {  // the TNT is lit where it stands: it becomes primed TNT
         setBlock(hit.x, hit.y, hit.z, Block::Air);
-        physics_->primeTnt(hit.x, hit.y, hit.z);
+        physics_->primeTnt(hit.x, hit.y, hit.z, 80, true);  // (lit by the player: its blast is explosion.player)
         swingArm();
         spend();
         return true;
@@ -682,8 +694,8 @@ void GameSession::interact(double dt, bool active) {
     if (useDown && !useRawO_) useLatched_ = !useLatched_;
     attackRawO_ = attackDown;
     useRawO_ = useDown;
-    bool attack = services_.options.toggleAttack ? attackLatched_ : attackDown;
-    const bool use = services_.options.toggleUse ? useLatched_ : useDown;
+    bool attack = !handsBusy_ && (services_.options.toggleAttack ? attackLatched_ : attackDown);  // (busy rowing)
+    const bool use = !handsBusy_ && (services_.options.toggleUse ? useLatched_ : useDown);
     // Minecraft.continueAttack(false) clears missTime the moment the attack button is let go, so the lock only holds while it is held.
     if (!attack) missCooldown_ = 0.0;
     const auto attackReady = [&] { return attack && missCooldown_ <= 0.0; };
@@ -696,7 +708,11 @@ void GameSession::interact(double dt, bool active) {
         }
     }
     bool hitEntity = false;  // this click hit a mob, not the block behind it
+    // A fresh press places at once, even if the hold timer from the last use is still running. Holding
+    // keeps that timer, so a held button still repeats at 5 a second.
+    const bool freshUse = use && !useHeld_;
     useHeld_ = use;
+    if (freshUse) placeCooldown_ = 0.0;
     const bool pressed = attack;
     const bool freshPress = pressed && !digHeld_;
     // Spears reach four blocks (the game's item attribute): the entity pick, not the block ray,
@@ -711,7 +727,7 @@ void GameSession::interact(double dt, bool active) {
     const std::string mainName = mainStack.isEmpty() ? std::string() : mainStack.type().name;
     bool mainUse = false;
     if (!mainStack.isEmpty()) {
-        mainUse = mainStack.type().blockIndex >= 0 || (mainStack.type().consumable && canConsume(mainStack)) || mainStack.type().armorSlot != EquipSlot::None ||
+        mainUse = mainStack.type().blockIndex >= 0 || (mainStack.type().consumable && canConsume(mainStack)) || mainStack.type().armorSlot != EquipSlot::None || mainName == "elytra" ||
                   !mainStack.type().spawnEntityOrDerived().empty();
         static const char* const kUseItems[] = {"compass", "spyglass", "goat_horn", "firework_rocket", "flint_and_steel", "fire_charge", "ender_eye", "bucket", "water_bucket",
                                                 "lava_bucket", "milk_bucket", "powder_snow_bucket", "shield", "trident", "bow", "crossbow", "fishing_rod", "lead", "brush",
@@ -731,6 +747,16 @@ void GameSession::interact(double dt, bool active) {
                           clicked.find("_stem") != std::string::npos || clicked.find("_hyphae") != std::string::npos || clicked == "bamboo_block" ||
                           clicked.find("copper") != std::string::npos;
             }
+        }
+    }
+    // ShovelItem and HoeItem pass on a block they cannot change, so a shield in the other hand comes up.
+    const bool shovel = mainName.ends_with("_shovel");
+    if (mainUse && (shovel || mainName.ends_with("_hoe")) && !inventory_.offhand().isEmpty() && inventory_.offhand().type().name == "shield") {
+        mainUse = false;
+        if (target_) {
+            const std::string& clicked = registry_->type(registry_->state(renderer_.level().block(target_->x, target_->y, target_->z)).block).name;
+            mainUse = clicked == "grass_block" || clicked == "dirt" || clicked == "coarse_dirt" || clicked == "rooted_dirt" ||
+                      (shovel ? clicked == "podzol" || clicked == "mycelium" || clicked.ends_with("campfire") : clicked == "dirt_path");
         }
     }
     const bool useOffHand = !mainUse && !inventory_.offhand().isEmpty();
@@ -770,14 +796,20 @@ void GameSession::interact(double dt, bool active) {
             breakCooldown_ = kRepeatDelay;  // one click = one hit, not two
         }
     }
-    if (!remote_ && attackReady() && info_.gameType != 3 && (mobSim_ || !localBoats_.empty() || !localMinecarts_.empty() || !localHangings_.empty() || !modEntities().empty())) {  // a mob, boat, cart, painting or mod entity under the crosshair, nearer than what is behind it, is hit (not dug at)
+    if (!remote_ && attackReady() && info_.gameType != 3 && (mobSim_ || !localBoats_.empty() || !localMinecarts_.empty() || !localHangings_.empty() || !localStands_.empty() || !modEntities().empty())) {  // a mob, boat, cart, painting or mod entity under the crosshair, nearer than what is behind it, is hit (not dug at)
         const double pickReach = std::min(entityReach, target_ ? target_->distance : entityReach);
-        double mobDistance = pickReach, boatDistance = pickReach, cartDistance = pickReach, hangingDistance = pickReach, modEntityDistance = pickReach;
+        double mobDistance = pickReach, boatDistance = pickReach, cartDistance = pickReach, hangingDistance = pickReach, modEntityDistance = pickReach, standDistance = pickReach;
         const int mob = mobSim_ ? mobSim_->pick(eye, look, pickReach, &mobDistance) : -1;
         const int boat = localBoatUnderCrosshair(eye, look, pickReach, &boatDistance);
         const int cart = localMinecartUnderCrosshair(eye, look, pickReach, &cartDistance);
         const int hanging = localHangingUnderCrosshair(eye, look, pickReach, &hangingDistance);
+        const int standHit = localStandUnderCrosshair(eye, look, pickReach, &standDistance);
+        std::array<int, 3> knotPost{};
+        double knotDistance = pickReach;
+        const bool knotHit = leashKnotUnderCrosshair(eye, look, pickReach, &knotDistance, &knotPost);
         const int modEntity = modEntityUnderCrosshair(eye, look, pickReach, &modEntityDistance);
+        double shotDistance = pickReach;
+        const int shot = mobSim_ ? mobSim_->pickRedirectable(eye, look, pickReach, &shotDistance) : -1;
         // Whichever of them the line meets first is the one that is hit.
         int nearest = -1;
         double nearestDistance = pickReach;
@@ -791,14 +823,25 @@ void GameSession::interact(double dt, bool active) {
         consider(1, boat, boatDistance);
         consider(2, cart, cartDistance);
         consider(3, hanging, hangingDistance);
+        consider(5, standHit, standDistance);
+        consider(6, knotHit ? 1 : -1, knotDistance);
         consider(4, modEntity, modEntityDistance);
+        consider(7, shot, shotDistance);
         if (nearest >= 0) {
             stopDigging();
-            if (freshPress) {
+            // (a spear's minimum_attack_charge is 1: it does not jab again until its cooldown is over)
+            const bool winded = spear && static_cast<float>(sinceAttack_) < 20.0f / std::max(0.1f, 4.0f + aimed.type().attackSpeedBonus);
+            if (freshPress && !winded) {
                 if (nearest == 0) attackMob(mob);
                 else if (nearest == 1) attackLocalBoat(boat);
                 else if (nearest == 2) attackLocalMinecart(cart);
                 else if (nearest == 4) attackModEntity(modEntity);  // (a mod's own entity: the mod hears of the blow before it lands)
+                else if (nearest == 6) hitLeashKnot(knotPost);  // (the knot lets its creatures go, and a lead comes out for each)
+                else if (nearest == 5) hitLocalStand(standHit);  // (a stand wobbles at the first blow, and breaks at the second)
+                else if (nearest == 7) {  // Player.deflectProjectile: a fireball or wind charge is turned back, and the blow does no damage
+                    mobSim_->deflectByPlayer(shot, look);
+                    playWorldSound("entity.player.attack.nodamage", SoundSource::Players, 1.0f, 1.0f);
+                }
                 else hitLocalHanging(hanging);  // (a painting breaks; a frame gives up its item, then breaks)
                 swingArm();
                 hand_.resetAttackStrength();
@@ -895,6 +938,17 @@ void GameSession::interact(double dt, bool active) {
         // then a boat or a minecart is boarded (Boat.interact, Minecart's own), with anything in the hand; then a boat item puts a boat
         // down (BoatItem.use) on the water, ice or ground that is looked at, a cart item a cart on a rail (MinecartItem.use), or a
         // picture or a frame is put on the wall (PaintingItem.useOn).
+        // ArmorStand.interactAt: a right click on a stand takes or puts an item, sneaking or not (the entity's interaction comes first)
+        {
+            const double standReach = target_ ? std::min(entityReach, target_->distance) : entityReach;  // (not through a wall)
+            double standDistance = standReach;
+            const int standId = localStandUnderCrosshair(eye, look, standReach, &standDistance);
+            if (standId >= 0 && interactLocalStand(standId, useOffHand, eye[1] + look[1] * standDistance)) {
+                placeCooldown_ = kPlaceDelay;
+                swingArm(useOffHand);
+                return;
+            }
+        }
         if (!player_.sneaking) {
             const double hangingReach = target_ ? std::min(entityReach, target_->distance) : entityReach;  // (not through a wall)
             const int hangingId = localHangingUnderCrosshair(eye, look, hangingReach);
@@ -909,7 +963,14 @@ void GameSession::interact(double dt, bool active) {
             const int boatId = localBoatUnderCrosshair(eye, look, boatReach, &boatDistance);
             const int cartId = localMinecartUnderCrosshair(eye, look, boatReach, &cartDistance);
             if (cartId >= 0 && (boatId < 0 || cartDistance < boatDistance)) {
-                boardLocalMinecart(cartId);  // (MinecartItem/Minecart.interact: a right click on a cart sits in it)
+                LocalMinecart* clicked = localMinecart(cartId);
+                if (clicked != nullptr && clicked->type == "command_block_minecart") {
+                    openCommandCart(cartId);  // (MinecartCommandBlock.interact: its editor for an operator, and never a seat)
+                } else if (clicked != nullptr && clicked->type == "furnace_minecart") {
+                    fuelLocalFurnaceCart(cartId, useStack);
+                }  // (MinecartFurnace.interact: fuel, never a seat)
+                else if (clicked != nullptr && (clicked->type == "chest_minecart" || clicked->type == "hopper_minecart")) openLocalContainerCart(cartId);
+                else boardLocalMinecart(cartId);  // (MinecartItem/Minecart.interact: a right click on a cart sits in it; a chest cart opens its chest)
                 placeCooldown_ = kPlaceDelay;
                 swingArm(useOffHand);
                 return;
@@ -941,13 +1002,17 @@ void GameSession::interact(double dt, bool active) {
             swingArm(useOffHand);
             return;
         }
+        if (placeArmorStand(useStack)) {
+            placeCooldown_ = kPlaceDelay;
+            swingArm(useOffHand);
+            return;
+        }
     }
     if (!attack && !hitEntity) {  // (a mob hit keeps the cooldown it just set, so the click cannot dig the block behind it)
         breakCooldown_ = 0.0;
         stopDigging();
     }
-    // (the game's right-click delay is not cleared by letting go: clicking again at once must not place a second block, and it put gravity
-    // blocks inside the one that had only just started to fall when it was)
+    // Holding keeps the 4-tick use delay. Letting go and pressing again is a new click, and that click is not delayed.
     //
     // The order is Minecraft.startUseItem's: a block under the crosshair takes the click first (MultiPlayerGameMode.useItemOn, sent below),
     // and the item's use (ServerboundUseItemPacket) is what the click falls back to when no block took it. This block used to send the item's
@@ -980,6 +1045,15 @@ void GameSession::interact(double dt, bool active) {
         sinceAttack_ = 0;
     }
     if (attackReady() && !creative() && info_.gameType < 2) digSurvival(dt, freshPress);
+    // SignBlock.useWithoutItem / useItemOn: a sign takes the click, with an empty hand too (sneaking with something in the hand puts it down instead,
+    // and a hanging sign hangs under another). Writing and dyeing need the right to build. On a server the click has gone to it already.
+    if (use && placeCooldown_ <= 0.0 && !remote_ && target_ && info_.gameType < 2 && !(player_.sneaking && !useStack.isEmpty()) &&
+        isSignBlockName(registry_->type(renderer_.level().block(target_->x, target_->y, target_->z)).name) &&
+        !(!useStack.isEmpty() && useStack.type().name.ends_with("_hanging_sign") && target_->face == kDown) && useSign(useStack, *target_)) {
+        swingArm(useOffHand);
+        placeCooldown_ = kPlaceDelay;
+        return;
+    }
     if (use && placeCooldown_ <= 0.0 && !remote_ && !useStack.isEmpty()) {  // (on a server the click goes to it)
         // FishingRodItem.use: a rod with a bobber out reels that one in, and a rod without one casts a bobber out from the eye. A block
         // that answers to the click (a chest, a lever) takes it first, as the game's useItemOn does before the item is used.
@@ -992,17 +1066,12 @@ void GameSession::interact(double dt, bool active) {
                 return;
             }
         }
-        // SpearItem.use: a spear's right click is a jab at a mob in its four-block reach.
-        if (useSpear && mobSim_ && info_.gameType != 3) {
-            const int mob = mobSim_->pick(eye, look, std::min(4.0, target_ ? target_->distance : 4.0));
-            if (mob >= 0) {
-                attackMob(mob);
-                swingArm(useOffHand);
-                hand_.resetAttackStrength();
-                sinceAttack_ = 0;
-                placeCooldown_ = kPlaceDelay;
-                return;
-            }
+        // Item.use on a kinetic weapon: a spear's right click couches it, and it stays out while the key is held (tickSpearCharge).
+        if (useSpear && !usingItem_ && info_.gameType != 3) {
+            startUsingItem(useOffHand);
+            playWorldSound("item.spear.use", SoundSource::Players, 1.0f, 1.0f);
+            placeCooldown_ = kPlaceDelay;
+            return;
         }
         if (!usingSpyglass_ && useStack.type().name == "spyglass") {
             if (target_ && !player_.sneaking && redstone_ && redstone_->use(target_->x, target_->y, target_->z)) {
@@ -1030,6 +1099,26 @@ void GameSession::interact(double dt, bool active) {
             swingArm(useOffHand);
             placeCooldown_ = kPlaceDelay;
             return;
+        }
+        // EndCrystalItem.useOn: a crystal stands on obsidian or bedrock, with nothing above it and nothing standing there.
+        if (target_ && useStack.type().name == "end_crystal" && mobSim_) {
+            const std::string& base = registry_->type(renderer_.level().block(target_->x, target_->y, target_->z)).name;
+            const int x = target_->x, y = target_->y + 1, z = target_->z;
+            if ((base == "obsidian" || base == "bedrock") && y < kMaxY && registry_->isAir(renderer_.level().block(x, y, z))) {
+                const Aabb room{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z), x + 1.0, y + 2.0, z + 1.0};
+                const bool taken = room.intersects(player_.boundingBox()) ||
+                                   std::any_of(mobSim_->mobs().begin(), mobSim_->mobs().end(), [&](const Mob& m) { return !m.dead() && room.intersects(m.box()); });
+                if (!taken) {
+                    mobSim_->spawn("end_crystal", x + 0.5, y, z + 0.5, true);
+                    if (!creative()) {
+                        useStack.shrink(1);
+                        if (useStack.isEmpty()) useStack = ItemStack();
+                    }
+                    swingArm(useOffHand);
+                    placeCooldown_ = kPlaceDelay;
+                    return;
+                }
+            }
         }
         // LecternBlock.tryPlaceBook: a book put on a lectern that has none. (LecternBlock.use on a lectern that already has one opens it,
         // which useBlockContainer above has just done.)
@@ -1112,7 +1201,8 @@ void GameSession::interact(double dt, bool active) {
             return;
         }
         // Equippable.swapWithEquipmentSlot: armor used in the hand (aimed at a block or at the air) goes on, and what was worn there comes into the hand.
-        const EquipSlot armorSlot = useStack.type().armorSlot;
+        // (an elytra has no armour of its own, so only its equippable component says it goes on the chest)
+        const EquipSlot armorSlot = useStack.type().name == "elytra" ? EquipSlot::Chest : useStack.type().armorSlot;
         if (armorSlot == EquipSlot::Head || armorSlot == EquipSlot::Chest || armorSlot == EquipSlot::Legs || armorSlot == EquipSlot::Feet) {
             const int slot = armorSlot == EquipSlot::Head ? Inventory::kHead : armorSlot == EquipSlot::Chest ? Inventory::kChest : armorSlot == EquipSlot::Legs ? Inventory::kLegs : Inventory::kFeet;
             ItemStack& worn = inventory_.item(slot);
@@ -1124,9 +1214,11 @@ void GameSession::interact(double dt, bool active) {
                     return;
                 }
             }
+            // (the piece's own equip sound, read before the swap puts the old one in the hand)
+            const char* equipSound = armorEquipSound(useStack.type().name);
             std::swap(useStack, worn);
             placeCooldown_ = kPlaceDelay;
-            playWorldSound("item.armor.equip_generic", SoundSource::Players, 1.0f, 1.0f);
+            playWorldSound(equipSound, SoundSource::Players, 1.0f, 1.0f);
             swingArm(useOffHand);
             return;
         }
@@ -1239,6 +1331,8 @@ void GameSession::interact(double dt, bool active) {
                 note = (note + 1) % 25;
                 setBlock(target_->x, target_->y, target_->z, registry_->with(clicked, "note", std::to_string(note)));
                 playNoteBlock(target_->x, target_->y, target_->z);
+                addStat("custom/tune_noteblock");
+                addStat("custom/play_noteblock");
                 swingArm(useOffHand);
                 return;
             }
@@ -1279,7 +1373,11 @@ void GameSession::interact(double dt, bool active) {
             }
         }
         // Tools, bone meal and the small blocks that answer a click (game_session_interact.cpp).
+        // (ItemUsedOnLocation: the item and the block are named before the use, which may spend the item)
+        const std::string usedItem = useStack.isEmpty() ? std::string() : useStack.type().name;
+        const std::string usedBlock = registry_->type(renderer_.level().block(target_->x, target_->y, target_->z)).name;
         if (!remote_ && useItemOnBlock(useStack, *target_)) {
+            advancementEvent("item_used_on_block", {}, usedItem, usedBlock);
             swingArm(useOffHand);
             return;
         }
@@ -1405,8 +1503,10 @@ void GameSession::interact(double dt, bool active) {
         const auto placeFrom = [&](ItemStack& placing, bool offhand) -> bool {
             const int heldBlock = placing.isEmpty() ? -1 : placing.type().blockIndex;
             if (heldBlock < 0 || !inWorld || !registry_->state(there).has(kStateReplaceable) || (insidePlayer && !scaffolding)) return false;
+            if (physics_ != nullptr && std::any_of(physics_->fallingBlocks().begin(), physics_->fallingBlocks().end(), [&](const FallingBlock& falling) { return cell.intersects(falling.box()); })) return false;
             const std::array<double, 3> cursor = {eye[0] + look[0] * target_->distance - target_->x, eye[1] + look[1] * target_->distance - target_->y, eye[2] + look[2] * target_->distance - target_->z};
-            Block placed = blockStateForPlacement({*registry_, heldBlock, *target_, player_.yaw, player_.pitch, player_.sneaking, cursor});
+            Block placed = blockStateForPlacement({*registry_, heldBlock, *target_, player_.yaw, player_.pitch, player_.sneaking, cursor,
+                                                   renderer_.level().block(place[0], place[1] + 1, place[2])});
             // SimpleWaterloggedBlock.getStateForPlacement: put into a water source, the block holds the water (a slab, stairs, a fence, a chest ...).
             const bool intoSource = registry_->type(there).name == "water" && registry_->state(there).fluidLevel == 0;
             if (!registry_->get(placed, "waterlogged").empty()) {
@@ -1459,6 +1559,7 @@ void GameSession::interact(double dt, bool active) {
             }
             if (bed) renderer_.setBlock(bedHead[0], bedHead[1], bedHead[2], registry_->with(placed, "part", "head"));  // (before the foot, so it finds it)
             setBlock(place[0], place[1], place[2], placed);
+            if (!remote_) advancementEvent("placed_block", {}, {}, registry_->type(placed).name);  // (PlaceBlock: the block the player put down)
             if (!remote_ && mobSim_ && difficulty_ > 0 && registry_->type(placed).name.starts_with("wither_skeleton")) {  // (a skull may complete a wither)
                 WitherPattern pattern;
                 if (findWitherPattern(renderer_.level(), place[0], place[1], place[2], pattern)) {
@@ -1467,6 +1568,7 @@ void GameSession::interact(double dt, bool active) {
                         wither->yaw = wither->yawo = pattern.yaw;
                         wither->stateTicks = 220;  // (WitherBoss.makeInvulnerable)
                         wither->health = wither->healthValue() / 3.0f;
+                        advancementEvent("summoned_entity", "wither");
                     }
                 }
             }
@@ -1477,7 +1579,10 @@ void GameSession::interact(double dt, bool active) {
                         const std::array<int, 3>& cell = golem.cells[static_cast<std::size_t>(i)];
                         setBlock(cell[0], cell[1], cell[2], Block::Air);
                     }
-                    if (Mob* made = mobSim_->spawn(golem.species, golem.x, golem.y, golem.z, true); made != nullptr) made->playerCreated = true;
+                    if (Mob* made = mobSim_->spawn(golem.species, golem.x, golem.y, golem.z, true); made != nullptr) {
+                        made->playerCreated = true;
+                        advancementEvent("summoned_entity", golem.species);
+                    }
                 }
             }
             if (!remote_ && isRail(*registry_, placed)) {
@@ -1487,6 +1592,8 @@ void GameSession::interact(double dt, bool active) {
             // A sculk sensor within eight blocks hears the block go down (VibrationSystem: BLOCK_PLACE).
             if (redstone_) redstone_->vibrate(place[0], place[1], place[2], vibration::blockPlace);
             if (!remote_) connectChest(place[0], place[1], place[2]);  // a chest next to a single chest makes a double one
+            // SignItem.updateCustomBlockEntityTag: a sign put down opens to be written on.
+            if (!remote_ && isSignBlockName(registry_->type(placed).name)) openSignEditor({place[0], place[1], place[2]}, true);
             swingArm(offhand);
             {  // the place sound of the new block
                 const std::array<double, 3> where = {place[0] + 0.5, place[1] + 0.5, place[2] + 0.5};
@@ -1502,6 +1609,29 @@ void GameSession::interact(double dt, bool active) {
             if (!remote_ && registry_->type(placed).name == "decorated_pot") {
                 if (const std::string_view sherds = componentValue(placing.components, "pot_decorations"); !sherds.empty()) {
                     storages_.ensure({place[0], place[1], place[2]}, StorageKind::DecoratedPot).sherds = std::string(sherds);
+                }
+            }
+            // (the block_state an item was given when its block was broken, copy_state: its properties are put back on the block, as BlockItem does)
+            if (!remote_) {
+                if (const std::string_view states = componentValue(placing.components, "block_state"); !states.empty()) {
+                    std::string body(states);
+                    if (body.size() >= 2 && body.front() == '{') body = body.substr(1, body.size() - 2);
+                    Block shaped = placed;
+                    std::size_t start = 0;
+                    while (start < body.size()) {
+                        std::size_t comma = body.find(',', start);
+                        if (comma == std::string::npos) comma = body.size();
+                        const std::string token = body.substr(start, comma - start);
+                        const std::size_t colon = token.find(':');
+                        if (colon != std::string::npos) {
+                            std::string value = token.substr(colon + 1);
+                            if (value.size() >= 2 && value.front() == '"') value = value.substr(1, value.size() - 2);
+                            const std::string key = token.substr(0, colon);
+                            if (!registry_->get(shaped, key).empty()) shaped = registry_->with(shaped, key, value);
+                        }
+                        start = comma + 1;
+                    }
+                    if (shaped != placed) setBlock(place[0], place[1], place[2], shaped);
                 }
             }
             if (!creative() && !remote_) {

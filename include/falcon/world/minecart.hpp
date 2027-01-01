@@ -36,7 +36,7 @@ enum class RailShape : std::uint8_t {
 // The shape of a rail block state, or nothing if the block is not one of the four rails.
 [[nodiscard]] std::optional<RailShape> railShapeOf(const BlockRegistry& registry, Block block);
 [[nodiscard]] bool isRail(const BlockRegistry& registry, Block block);
-// PoweredRailBlock: powered_rail and activator_rail (a powered rail is one that is pushed or set off by redstone).
+// The powered rail, which pushes a cart when lit and brakes it when not.
 [[nodiscard]] bool isPoweredRail(const BlockRegistry& registry, Block block);
 // DetectorRailBlock: the rail that gives a signal while a cart stands on it.
 [[nodiscard]] bool isDetectorRail(const BlockRegistry& registry, Block block);
@@ -82,6 +82,11 @@ public:
     bool onPoweredRail = false;
     bool poweredRailLit = false;
     bool onDetectorRail = false;
+    // MinecartFurnace: a furnace cart is pushed along the way it was fuelled (its push is kept and turned to its movement); the session sets furnace.
+    bool furnace = false;
+    // The cart is in water (the session says so): the top speed is halved (NewMinecartBehavior.getMaxSpeed), and a furnace's push is slowed to a tenth.
+    bool inWater = false;
+    double pushX = 0.0, pushZ = 0.0;
 
     // VehicleEntity's damage: a blow adds ten times its damage; at more than 40 the cart breaks into its item. It heals a point a tick;
     // hurtTime is the ten ticks of the blow's shake.
@@ -107,6 +112,8 @@ private:
     void move(const Level& level);
     // Off a rail: gravity and the drag of the air or the ground.
     void fall(const Level& level);
+    // MinecartFurnace.applyNaturalSlowdown: returns true when the push took the place of the drag (a furnace with a push).
+    bool applyFurnacePush();
 };
 
 }  // namespace falcon

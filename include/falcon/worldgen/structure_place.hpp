@@ -58,11 +58,12 @@ struct TemplateProcessors {
         Block output = Block::Air;
     };
     struct Step {
-        enum class Kind : std::uint8_t { BlockRot, ProtectedBlocks, RuleList };
+        enum class Kind : std::uint8_t { BlockRot, ProtectedBlocks, RuleList, Capped };
         Kind kind = Kind::RuleList;
         float integrity = 1.0f;
         std::string protectedTag;
-        std::vector<Rule> rules;
+        std::vector<Rule> rules;  // (Capped: its delegate's rules)
+        int limit = 0;            // Capped: at most this many blocks of the piece are changed
     };
     std::vector<Step> steps;
     // BlockIgnoreProcessor.STRUCTURE_AND_AIR, which a legacy_single_pool_element adds: the template's air (after the other processors) is
@@ -85,7 +86,8 @@ struct PlacementTarget {
     std::function<float()> nextFloat;
     // Called right after `set` for a template block that carries block-entity NBT (a chest's loot table, a furnace's
     // contents, a sign's text). Structure blocks and jigsaw connectors never reach it: they are not placed blocks.
-    std::function<void(int, int, int, const NbtTag&)> setBlockEntity;
+    std::function<void(int, int, int, const NbtTag&)> setBlockEntity = {};
+    std::int64_t levelSeed = 0;  // what a capped processor draws its picks from
 };
 struct PlacementStats {
     int placed = 0;
@@ -104,7 +106,7 @@ PlacementStats placeTemplate(const StructureTemplate& templ, const TemplateProce
 
 // BlockState.mirror(Mirror) for the one mirror the game's structures use: FRONT_BACK, which flips the x axis (a stair's
 // facing east becomes west, its left shape a right one, an iron bar's east connection its west one).
-[[nodiscard]] Block mirrorBlockState(const BlockRegistry& registry, Block state);
+[[nodiscard]] Block mirrorBlockState(const BlockRegistry& registry, Block state, bool leftRight = false);
 
 // ---- turning a template ---------------------------------------------------------------------------------------------------
 // StructureTemplate.transform(pos, Mirror.NONE, rotation, BlockPos.ZERO): a position turned about the template's corner.

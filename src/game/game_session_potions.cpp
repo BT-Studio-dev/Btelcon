@@ -54,7 +54,7 @@ void GameSession::applyPotionEffects(const PotionContents& contents, double dist
             if (spec.id == "instant_health") {
                 vitals_.health = std::min(vitals_.maxHealth, vitals_.health + static_cast<float>(4 << amplifier) * scale);
             } else if (spec.id == "instant_damage") {
-                hurt(static_cast<float>(6 << amplifier) * scale, true, false, DamageKind::Generic, "magic");
+                hurt(static_cast<float>(6 << amplifier) * scale, false, true, DamageKind::Generic, "magic");
             } else {
                 vitals_.food = std::min(20, vitals_.food + static_cast<int>(static_cast<float>(amplifier + 1) * scale));
                 vitals_.saturation = std::min(static_cast<float>(vitals_.food), vitals_.saturation + static_cast<float>(amplifier + 1) * scale);
@@ -217,12 +217,14 @@ void GameSession::tickPotions() {
             ++it;
             continue;
         }
-        p.x += p.vx;
-        p.y += p.vy;
-        p.z += p.vz;
-        const Aabb box = {p.x - kPotionHalf, p.y - kPotionHalf, p.z - kPotionHalf, p.x + kPotionHalf, p.y + kPotionHalf, p.z + kPotionHalf};
+        // The tick's flight in short steps, stopping outside what it meets: one long step ends inside the ground or past a wall, and a
+        // wind charge that bursts inside the ground pushes nobody (the crouching thrower's did: their eye is lower).
         bool hit = false;
         const Level& world = renderer_.level();
+        const int steps = std::max(1, static_cast<int>(std::ceil(std::sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz) / 0.1)));
+        for (int step = 0; step < steps && !hit; ++step) {
+        const double nextX = p.x + p.vx / steps, nextY = p.y + p.vy / steps, nextZ = p.z + p.vz / steps;
+        const Aabb box = {nextX - kPotionHalf, nextY - kPotionHalf, nextZ - kPotionHalf, nextX + kPotionHalf, nextY + kPotionHalf, nextZ + kPotionHalf};
         for (int cy = static_cast<int>(std::floor(box.minY)); cy <= static_cast<int>(std::floor(box.maxY)) && !hit; ++cy) {
             for (int cx = static_cast<int>(std::floor(box.minX)); cx <= static_cast<int>(std::floor(box.maxX)) && !hit; ++cx) {
                 for (int cz = static_cast<int>(std::floor(box.minZ)); cz <= static_cast<int>(std::floor(box.maxZ)) && !hit; ++cz) {
@@ -246,6 +248,8 @@ void GameSession::tickPotions() {
                     break;
                 }
             }
+        }
+        if (!hit) p.x = nextX, p.y = nextY, p.z = nextZ;
         }
         const int bx = static_cast<int>(std::floor(p.x)), by = static_cast<int>(std::floor(p.y)), bz = static_cast<int>(std::floor(p.z));
         const bool water = by >= kMinY && by < kMaxY && FluidSimulator::waterAt(world.block(bx, by, bz)).water;
@@ -279,6 +283,42 @@ void GameSession::splashMobs(const PotionContents& contents, double x, double y,
     }
 }
 
+// AreaEffectCloud's defaults (radius 3) with no potion in it: it shrinks over the 600 ticks its radius is worked out for (tickPotionClouds).
+void GameSession::summonAreaEffectCloud(double x, double y, double z) {
+    clouds_.push_back({PotionContents{}, x, y, z, 3.0f, 0, dimension_, {}});
+}
+
+// DragonFireball.onHit: the breath cloud is made where the fireball went off, moved to the nearest living thing within four blocks of it (and
+// closer than four). It starts at radius 3 and grows to 7 over its 600 ticks, and hurts what is in it with instant damage of level II.
+// (Its own particle and sound are not drawn yet.)
+void GameSession::dragonFireballBreath(double x, double y, double z) {
+    double cx = x, cy = y, cz = z, nearest = 16.0;
+    const auto consider = [&](double ex, double ey, double ez) {
+        if (std::abs(ex - x) > 4.0 || std::abs(ey - y) > 2.0 || std::abs(ez - z) > 4.0) return;
+        const double d = (ex - x) * (ex - x) + (ey - y) * (ey - y) + (ez - z) * (ez - z);
+        if (d >= nearest) return;
+        nearest = d;
+        cx = ex;
+        cy = ey;
+        cz = ez;
+    };
+    if (!dead_) consider(player_.x, player_.y, player_.z);
+    if (mobSim_ != nullptr) {
+        for (const Mob& m : mobSim_->mobs()) {
+            if (!m.dead()) consider(m.x, m.y, m.z);
+        }
+    }
+    PotionContents breath;
+    breath.effects.push_back(MobEffectSpec{"instant_damage", 1, 1});  // (MobEffectInstance(INSTANT_DAMAGE, 1, 1): one tick of it, level II)
+    clouds_.push_back({breath, cx, cy, cz, 3.0f, 0, dimension_, {}, 4.0f / 600.0f, true});
+    // LevelEvent.PARTICLES_DRAGON_FIREBALL_SPLASH (2006): a burst of breath particles where it went off (the game plays no sound for it).
+    // The speeds are an approximation of the game's own.
+    for (int i = 0; i < 200; ++i) {
+        const double angle = static_cast<double>(randomFloat()) * 6.2831853, speed = static_cast<double>(randomFloat()) * 0.2;
+        particles_.spawnNamed("dragon_breath", x, y, z, std::cos(angle) * speed, (static_cast<double>(randomFloat()) - 0.5) * 0.2, std::sin(angle) * speed);
+    }
+}
+
 // AreaEffectCloud.serverTick: it waits half a second, then shrinks over thirty, giving whoever stands in it a quarter of the potion's time
 // (half of an instant effect) once a second, and losing half a block of radius each time it does.
 void GameSession::tickPotionClouds() {
@@ -286,13 +326,17 @@ void GameSession::tickPotionClouds() {
         if (cloud.dimension != dimension_) continue;
         ++cloud.age;
         const bool waiting = cloud.age < 10;
-        cloud.radius -= 3.0f / 600.0f;
+        cloud.radius += cloud.radiusPerTick;
         const std::uint32_t colour = cloud.contents.color;
         const std::array<float, 3> rgb = {static_cast<float>((colour >> 16) & 0xFFu) / 255.0f, static_cast<float>((colour >> 8) & 0xFFu) / 255.0f,
                                           static_cast<float>(colour & 0xFFu) / 255.0f};
         const int count = waiting ? 2 : static_cast<int>(std::ceil(3.14159265f * cloud.radius * cloud.radius));
         for (int i = 0; i < count; ++i) {
             const float angle = randomFloat() * 6.2831855f, out = std::sqrt(randomFloat()) * (waiting ? 0.2f : cloud.radius);
+            if (cloud.dragonBreath) {
+                particles_.spawnNamed("dragon_breath", cloud.x + std::cos(angle) * out, cloud.y, cloud.z + std::sin(angle) * out, 0.0, 0.01, 0.0);
+                continue;
+            }
             particles_.spawnTinted("entity_effect", cloud.x + std::cos(angle) * out, cloud.y, cloud.z + std::sin(angle) * out, (0.5 - randomFloat()) * 0.15, 0.01,
                                    (0.5 - randomFloat()) * 0.15, rgb);
         }
@@ -314,7 +358,7 @@ void GameSession::tickPotionClouds() {
                 if (spec.id == "instant_health") {
                     vitals_.health = std::min(vitals_.maxHealth, vitals_.health + static_cast<float>(4 << spec.amplifier) * 0.5f);
                 } else if (spec.id == "instant_damage") {
-                    hurt(static_cast<float>(6 << spec.amplifier) * 0.5f, true, false, DamageKind::Generic, "magic");
+                    hurt(static_cast<float>(6 << spec.amplifier) * 0.5f, false, true, DamageKind::Generic, "magic");
                 } else {
                     addEffect(spec.id, spec.duration / 4, spec.amplifier, spec.showIcon);
                 }
@@ -359,7 +403,7 @@ void GameSession::douseWithWater(double x, double y, double z) {
         const std::string& species = m.species->id;
         if (species == "blaze" || species == "enderman" || species == "snow_golem" || species == "strider") stung.push_back(m.id);
     }
-    for (const int id : stung) mobSim_->hurt(id, 1.0f, x, z, 0.0f, true);
+    for (const int id : stung) mobSim_->hurt(id, 1.0f, x, z, 0.0f, true, false, killerLooting());
 }
 
 // ThrownPotion.splash: the bottle breaks, and every body in the box four blocks either way and two up and down gets its effects, each
@@ -465,7 +509,7 @@ void GameSession::breakThrowable(const LocalPotion& shot) {
         }
         const std::string species = m.species != nullptr ? m.species->id : std::string();
         if (species == "blaze" || species == "ender_dragon") {
-            mobSim_->hurt(m.id, projectiles::kThrowableHurt, player_.x, player_.z, 0.5f, true);
+            mobSim_->hurt(m.id, projectiles::kThrowableHurt, player_.x, player_.z, 0.5f, true, false, killerLooting());
         } else {
             mobSim_->push(m.id, 0.5f, shot.x - m.x, shot.z - m.z);
         }

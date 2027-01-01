@@ -85,6 +85,12 @@ Block blockStateForPlacement(const PlacementContext& context) {
     const int player = horizontalFace(context.yaw);
     const auto set = [&](const char* property, const char* value) { state = registry.with(state, property, value); };
 
+    // SnowyBlock.getStateForPlacement: grass, podzol and mycelium are snowy at once when snow is over them (isSnowySetting).
+    if (hasProperty(type, "snowy")) {
+        const std::string& over = registry.type(static_cast<int>(registry.state(context.above).block)).name;
+        set("snowy", over == "snow" || over == "snow_block" || over == "powder_snow" ? "true" : "false");
+    }
+
     // LeavesBlock.getStateForPlacement: leaves a player put down are persistent, so they never rot away.
     if (hasProperty(type, "persistent")) {
         set("persistent", "true");
@@ -244,7 +250,7 @@ Block blockStateForPlacement(const PlacementContext& context) {
         }
         return state;
     }
-    if (name == "end_rod" || name == "lightning_rod") {
+    if (name == "end_rod" || endsWith(name, "lightning_rod")) {
         set("facing", kFaceName[clicked]);
         return state;
     }
