@@ -13,14 +13,14 @@ export function TitleBar({ controls = true }: { controls?: boolean }) {
   };
   return (
     <header className="titlebar" onMouseDown={startDrag}>
-      {/* A phone app has no window to minimise or close. */}
+      {/* Keep the controls available; the host implements each window action. */}
       {controls && (
         <div className="win-controls no-drag">
           <button className="win-btn" aria-label="Minimize" title="Minimize" onClick={() => void call('minimize')}>
-            <Minus size={14} />
+            <Minus size={18} />
           </button>
           <button className="win-btn close" aria-label="Close" title="Close" onClick={() => void call('close')}>
-            <Cross size={14} />
+            <Cross size={18} />
           </button>
         </div>
       )}

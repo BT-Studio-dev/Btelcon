@@ -406,11 +406,12 @@ struct Views {
         const auto windowButton = [&](const std::string& id, const char* glyph, const std::string& title, bool close) {
             NodePtr b = column(close ? "button.win-btn.close" : "button.win-btn");
             b->width = 48;
+            b->shrink = 0;
             b->align = Align::Center;
             b->justify = Justify::Center;
             const bool hot = over(id);
             b->background = ui.fade(id, hot ? (close ? kBrand : kPanel2) : 0);
-            b->add(icon(glyph, 16, hot ? (close ? kWhite : kText) : kMuted));
+            b->add(icon(glyph, 18, hot && close ? kWhite : kText));
             send(*b, id, id);
             b->focusable = false;
             b->title = title;

@@ -882,7 +882,7 @@ void VideoSettingsScreen::installShaderPack(const std::filesystem::path& file) {
     // Installing does not turn it on: the player presses Enable (Iris and Falcon packs alike).
     shaderNote_ = "Installed " + name + ". Press Enable to use it.";
     if (pack != nullptr && !pack->native && !pack->iris) {
-        shaderNote_ = "Installed " + name + ", but it is not a Falcon or Iris shader pack.";
+        shaderNote_ = "Installed " + name + ", but it is not a Btelcon New or Iris shader pack.";
     }
 }
 
@@ -921,7 +921,7 @@ void VideoSettingsScreen::drawShaders(GuiGraphics& g, int mouseX, int mouseY) {
         int y = l.listY + l.listHeight / 2 - 20;
         g.text(title, static_cast<float>(l.listX + (l.listWidth - g.textWidth(title, true)) / 2), static_cast<float>(y), kWhite, true, false, true);
         y += 18;
-        for (const char* line : {"Vulkan only runs Falcon's own compiled shaders.",
+        for (const char* line : {"Vulkan only runs Btelcon New's own compiled shaders.",
                                  "Switch Graphics API to OpenGL (Video Settings > Video),",
                                  "then come back here to choose or install a pack."}) {
             g.text(line, static_cast<float>(l.listX + std::max(0, (l.listWidth - g.textWidth(line)) / 2)), static_cast<float>(y), 0xFFC0C0C0u);
@@ -950,7 +950,7 @@ void VideoSettingsScreen::drawShaders(GuiGraphics& g, int mouseX, int mouseY) {
                 const std::string name = pack != nullptr ? pack->name : installedId;
                 shaderNote_ = "Installed " + name + ". Press Enable to use it.";
                 if (pack != nullptr && !pack->native && !pack->iris) {
-                    shaderNote_ = "Installed " + name + ", but it is not a Falcon or Iris shader pack.";
+                    shaderNote_ = "Installed " + name + ", but it is not a Btelcon New or Iris shader pack.";
                 }
             }
         }
@@ -979,7 +979,7 @@ void VideoSettingsScreen::drawShaders(GuiGraphics& g, int mouseX, int mouseY) {
     const auto& packs = repo.packs();
     const int top = l.listY + tabH + 6;
     const int viewHeight = std::max(20, l.listHeight - tabH - 6);
-    const int rowStep = 64, cardHeight = 58;
+    const int rowStep = 52, cardHeight = 46;
     const int count = modrinthTab_ ? static_cast<int>(listings_.size()) : static_cast<int>(packs.size());
     const int length = count * rowStep;
     shaderScroll_ = std::clamp(shaderScroll_, 0.0f, static_cast<float>(std::max(0, length - viewHeight)));
@@ -1035,8 +1035,8 @@ void VideoSettingsScreen::drawShaders(GuiGraphics& g, int mouseX, int mouseY) {
         // Draw icon at full resolution in the banner area, preserving aspect ratio
         const int iconAreaX = x + 3;
         const int iconAreaY = y + 3;
-        const int iconAreaW = 60;
-        const int iconAreaH = 52;
+        const int iconAreaW = 40;
+        const int iconAreaH = 40;
         if (icon != nullptr) {
             // Scale icon to fit area while preserving aspect ratio
             const float iconAspect = static_cast<float>(icon->width()) / static_cast<float>(icon->height());
@@ -1058,10 +1058,10 @@ void VideoSettingsScreen::drawShaders(GuiGraphics& g, int mouseX, int mouseY) {
             g.blit(*icon, drawX, drawY, 0.0f, 0.0f, drawW, drawH, icon->width(), icon->height());
         } else {
             g.fill(iconAreaX, iconAreaY, iconAreaX + iconAreaW, iconAreaY + iconAreaH, pack(0.16f, 0.18f, 0.26f, 1.0f));
-            g.fill(iconAreaX, iconAreaY + 28, iconAreaX + iconAreaW, iconAreaY + iconAreaH, pack(0.09f, 0.10f, 0.16f, 1.0f));
+            g.fill(iconAreaX, iconAreaY + iconAreaH / 2, iconAreaX + iconAreaW, iconAreaY + iconAreaH, pack(0.09f, 0.10f, 0.16f, 1.0f));
         }
 
-        const int textX = x + 67;
+        const int textX = iconAreaX + iconAreaW + 4;
         const int right = x + cardW - 8;
         const int mainWidth = 60, removeWidth = 40;
         const bool removable = !modrinthTab_;
@@ -1089,12 +1089,12 @@ void VideoSettingsScreen::drawShaders(GuiGraphics& g, int mouseX, int mouseY) {
             if (hot) g.requestCursor(CursorType::PointingHand);
             card.buttons.push_back({Rect{setX, buttonY, 50, 18}, "Settings", 6, id, -1});
         }
-        g.text(ellipsize(font(), name, textWidth), static_cast<float>(textX), static_cast<float>(y + 4), kWhite, true, false, true);
+        g.text(ellipsize(font(), name, textWidth), static_cast<float>(textX), static_cast<float>(y + 3), kWhite, true, false, true);
         const std::vector<std::string> lines = wrapText(font(), description, textWidth);
         for (std::size_t line = 0; line < lines.size() && line < 2; ++line) {
-            g.text(ellipsize(font(), lines[line], textWidth), static_cast<float>(textX), static_cast<float>(y + 16 + static_cast<int>(line) * 10), 0xFFB8B8B8u);
+            g.text(ellipsize(font(), lines[line], textWidth), static_cast<float>(textX), static_cast<float>(y + 14 + static_cast<int>(line) * 10), 0xFFB8B8B8u);
         }
-        if (!tag.empty()) g.text(ellipsize(font(), tag, textWidth), static_cast<float>(textX), static_cast<float>(y + 38), 0xFF8FD6A0u);
+        if (!tag.empty()) g.text(ellipsize(font(), tag, textWidth), static_cast<float>(textX), static_cast<float>(y + 34), 0xFF8FD6A0u);
         shaderCards_.push_back(std::move(card));
     }
     g.disableScissor();
@@ -1205,7 +1205,7 @@ void VideoSettingsScreen::render(GuiGraphics& g, int mouseX, int mouseY, const F
 
     // ---- the pages ----
     g.fill(kMargin, 4, kMargin + kPageWidth, 4 + kIconHeight, withAlpha(kBlack, 0.6f));
-    // The Falcon mark beside the name, from the picture packed into the program (falcon/game/falcon_mark.hpp), on no background of its own: the room to its right
+    // The Btelcon New mark beside the name, from the picture packed into the program (falcon/game/falcon_mark.hpp), on no background of its own: the room to its right
     // is what the word takes (the header is 28 px tall, so the mark is drawn about 20 px tall and keeps the picture's proportions).
     int nameX = kMargin + 8;
     if (!mark_.has_value()) {
@@ -1219,7 +1219,7 @@ void VideoSettingsScreen::render(GuiGraphics& g, int mouseX, int mouseY, const F
         g.blit(*mark_, kMargin + 4, 4 + (kIconHeight - markHeight) / 2, 0.0f, 0.0f, markWidth, markHeight, mark_->width(), mark_->height(), mark_->width(), mark_->height());
         nameX = kMargin + 4 + markWidth + 3;
     }
-    g.text("Falcon", static_cast<float>(nameX), static_cast<float>(4 + (kIconHeight - 8) / 2), kWhite, true, false, true);
+    g.text("Btelcon New", static_cast<float>(nameX), static_cast<float>(4 + (kIconHeight - 8) / 2), kWhite, true, false, true);
     for (int i = 0; i < static_cast<int>(m.pages.size()); ++i) {
         const int y = 4 + kIconHeight + i * kWidgetHeight;
         const bool over = mouseX >= kMargin && mouseX < kMargin + kPageWidth && mouseY >= y && mouseY < y + kWidgetHeight;

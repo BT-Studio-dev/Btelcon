@@ -54,6 +54,7 @@ JNIEXPORT void JNICALL Java_xyz_literaluu_falcon_LauncherActivity_nativeStart(JN
     launcher::AppHooks hooks;
     hooks.emit = [](const std::string& json) { toActivity("emit", json); };
     hooks.quit = [] { toActivity("quit", ""); };
+    hooks.minimize = [] { toActivity("minimize", ""); };
     hooks.openFolder = [](const std::string& path, const std::string& which) {
         toActivity("openFolder", nlohmann::json{{"path", path}, {"which", which}}.dump());
     };

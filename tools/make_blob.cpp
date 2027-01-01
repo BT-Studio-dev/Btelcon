@@ -1,5 +1,5 @@
 // Build-time helper: turns a file into a C++ source file that carries its bytes, so the client can hold a
-// picture of its own (the Falcon mark on the video settings pages) without shipping a loose file next to it.
+// picture of its own (the Btelcon mark on the video settings pages) without shipping a loose file next to it.
 //
 //   make_blob <in file> <out.cpp> <header to include> <array name> <size name>
 //

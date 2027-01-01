@@ -100,8 +100,10 @@ public final class LauncherActivity extends Activity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
-            settings.setUseWideViewPort(true);
-            settings.setLoadWithOverviewMode(true);
+            // The bundled page is responsive. Use its device-width viewport instead of scaling a
+            // fixed-size desktop layout down to the phone screen.
+            settings.setUseWideViewPort(false);
+            settings.setLoadWithOverviewMode(false);
             page.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -128,7 +130,7 @@ public final class LauncherActivity extends Activity {
         if (intent.getBooleanExtra("cancelLaunch", false)) cancelLaunch();
     }
 
-    // The page was made for a desktop window: it is laid out 1000 units wide and scaled to the screen, and it finds the host under the names WebView2 gives it.
+    // Keep the page's responsive viewport. The host bridge uses the WebView2-compatible names below.
     private String launcherPage() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (InputStream in = getAssets().open("launcher.html")) {
@@ -137,7 +139,6 @@ public final class LauncherActivity extends Activity {
         String html = bytes.toString("UTF-8");
         String bridge = "<script>(function(){var l=[];window.chrome=window.chrome||{};window.chrome.webview={postMessage:function(m){FalconHost.post(m)},"
                 + "addEventListener:function(t,f){l.push(f)}};window.falconReceive=function(m){l.forEach(function(f){f({data:m})})}})();</script>";
-        html = html.replace("width=device-width, initial-scale=1.0", "width=1000");
         int head = html.indexOf("<head>");
         return head < 0 ? bridge + html : html.substring(0, head + 6) + bridge + html.substring(head + 6);
     }
@@ -277,6 +278,10 @@ public final class LauncherActivity extends Activity {
             dismissDownloadNotification();
             finish();
         });
+    }
+
+    void minimize(byte[] unused) {
+        runOnUiThread(() -> moveTaskToBack(true));
     }
 
     void openFolder(byte[] data) {

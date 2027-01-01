@@ -885,9 +885,9 @@ if(WIN32 AND NOT FALCON_CONSOLE)
     endif()
 endif()
 
-# The Falcon mark (the red "F" on nothing at all) is packed into the program as bytes, so the client's own screens
-# can draw it beside the name: resources/falcon_mark.png -> a generated source file. It is the same picture the
-# launcher shows and the exe's icon is cut from, at a size that is right for the GUI (see include/falcon/game/falcon_mark.hpp).
+# The visible in-game mark is packed into the program as bytes, so the client's own screens can draw it beside
+# the name: resources/falcon_mark.png -> a generated source file. The resource uses the existing transparent
+# Btelcon artwork; the legacy Falcon-named path and packed symbol stay stable for native compatibility.
 # (cross-compiling, a tool that runs during the build has to come from the build machine: -DFALCON_HOST_MAKE_BLOB=<it>)
 if(ANDROID)
     set(_falcon_make_blob "${FALCON_HOST_MAKE_BLOB}")
@@ -901,7 +901,7 @@ add_custom_command(
     COMMAND ${_falcon_make_blob} "${CMAKE_CURRENT_SOURCE_DIR}/resources/falcon_mark.png" "${FALCON_MARK_CPP}"
             "falcon/game/falcon_mark.hpp" "falcon::kFalconMarkPng" "falcon::kFalconMarkPngSize"
     DEPENDS ${_falcon_make_blob} "${CMAKE_CURRENT_SOURCE_DIR}/resources/falcon_mark.png"
-    COMMENT "Packing the Falcon mark into the client"
+    COMMENT "Packing the in-game Btelcon mark into the client"
     VERBATIM
 )
 target_sources(falcon_core PRIVATE "${FALCON_MARK_CPP}")
