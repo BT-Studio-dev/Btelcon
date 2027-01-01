@@ -91,9 +91,20 @@ bool skipBlockEntities(Reader& r) {
         r.u8();      // the x and z of the block, four bits each
         r.i16();     // y
         r.varint();  // the type of the block entity
-        if (r.boolean()) (void)readNetworkNbt(r);
+        // OPTIONAL_COMPOUND_TAG: the tag itself, or a lone TAG_End for none (no yes/no byte in front).
+        (void)readNetworkNbt(r);
     }
     return r.ok;
+}
+
+// The rest of a login or respawn packet's spawn info, as far as is_flat: the hashed seed, the two game modes, is_debug, is_flat.
+void readFlatFlag(Reader& r, bool& flat) {
+    r.i64();
+    r.u8();
+    r.u8();
+    r.boolean();
+    const bool read = r.boolean();
+    if (r.ok) flat = read;
 }
 
 }  // namespace
@@ -1072,6 +1083,7 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
             r.varint();   // the dimension type
             const std::string dimension = r.string();
             if (r.ok) dimension_ = dimension;
+            readFlatFlag(r, flatWorld_);
             if (!joinStage_.waiting.empty()) {  // (the first login of this connection: the join is over, and the level's own loading screen takes it from here)
                 falcon::log::line("join: in the world %s as entity %d, %.2f s after the handshake\n", dimension.c_str(), selfEntity_,
                                   std::chrono::duration<double>(std::chrono::steady_clock::now() - joinStarted_).count());
@@ -1087,6 +1099,7 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
         case 84: {  // respawn: into another dimension is another world (the game then makes a new level); in the same one (after a death) it is not
             r.varint();
             const std::string dimension = r.string();
+            readFlatFlag(r, flatWorld_);
             if (r.ok && dimension != dimension_) {
                 dimension_ = dimension;
                 clearWorld(h);
