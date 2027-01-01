@@ -23,10 +23,10 @@ export function Releases() {
         ))}
       </div>
 
-      <article className="release" aria-label={`Falcon ${release.version}`}>
+      <article className="release" aria-label={`Btelcon ${release.version}`}>
         <header className="release-head">
           <h3>
-            Falcon {release.version}
+            Btelcon {release.version}
             {active === 0 ? <span className="flag mono">{release.version.includes('beta') ? 'Beta' : 'Latest'}</span> : null}
           </h3>
           <a className="text-link" href={`${REPO}/releases/tag/v${release.version}`} target="_blank" rel="noreferrer">

@@ -34,7 +34,7 @@ public final class FolderActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        setTitle("Falcon files");
+        setTitle("Btelcon files");
         try {
             root = getFilesDir().getCanonicalFile();
         } catch (IOException e) {

@@ -210,13 +210,13 @@ export const changelog = [
   {
     version: '1.5.2-beta.1',
     date: '31 December 2026',
-    summary: 'Android APK artifacts, offline single-player profiles, and the launcher/client prerelease.',
+    summary: 'Btelcon Android and launcher beta updates, offline profiles, default skins, and Minecraft 26.4 target metadata.',
     items: [
-      'Android APK artifacts for arm64-v8a, armeabi-v7a and x86_64 are linked from the successful PR workflow run #7.',
-      'Add a locally named offline single-player profile with a deterministic offline UUID.',
-      'Keep Microsoft sign-in available, including switching from an offline profile to a saved Microsoft account.',
-      'Offline mode is single-player only; multiplayer and online account features are disabled.',
-      'Set the Android app display name.',
+      'Android packaging, folder selection, download lifecycle, input, and shader fixes are included in the published branch.',
+      'Offline profiles support local worlds and explicitly offline-mode servers; Microsoft online-account features still require sign-in.',
+      'Add a Steve fallback avatar and 18 default skin choices, including Steve and Alex.',
+      'Target Minecraft 26.4 with protocol 778 and correct the Windows ping regression.',
+      'Visible Android and release/news branding now uses Btelcon; package names, filenames, repository, tag, and assets remain unchanged.',
     ],
   },
   {
