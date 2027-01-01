@@ -239,6 +239,7 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
     std::string enabledShader;
     std::vector<std::string> enabledPacks;
     int defaultSkin = -1;
+    std::string palette = "crimson";
     if (!mock) {
         const falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
         enabledShader = gameOptions.getString("shaderPack");
@@ -253,7 +254,6 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
             at = bar + 1;
         }
         // The launcher color theme (Settings), kept to the named palettes the UI offers.
-        std::string palette = "crimson";
         {
             const json savedPalette = loadConfig().value("palette", json("crimson"));
             if (savedPalette.is_string()) palette = savedPalette.get<std::string>();
