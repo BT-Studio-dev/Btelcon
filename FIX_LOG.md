@@ -124,7 +124,9 @@ Raw step logs could not be downloaded from this sandbox (the log host is outside
 
 4. **Port the two members the newly registered files expected** (named by the CMake-registration run's annotations on Android clang and Linux GCC alike): `ScreenServices::dataRoot` — member added to `screen_services.hpp` (between `wasmMods` and `assetText`, as upstream) and wired in `client.cpp` (`services.dataRoot = resources.dataRoot();` next to the `wasmMods` assignment), used by `world_type_screens.cpp` to read flat-preset/biome JSON from the game's data folder; and `MultiplayerClient::sendSignUpdate` — declaration and implementation added from upstream (`send(62, …)` sign_update packet: packed block pos, front flag, 4 lines), used by `game_session_signs.cpp` when finishing a sign edit on a server. Without the wiring, `dataRoot` would have compiled but stayed empty and the world-type screens would have read the wrong folder.
 
-Next: re-harvest annotations from the runs of fixes 1–4 (each round compiles more of the port for the first time, and the annotation cap may hide later errors), and repeat until Android + Linux are green.
+5. **Add the missing `armorEquipSound` definition.** With fixes 1–4 the Android build compiles every translation unit and fails only at link: `undefined symbol: falcon::armorEquipSound(std::string_view)` (run `53164901529`, all 3 ABIs — the only undefined symbol reported). The declaration and both callers (`game_session_blocks.cpp`, `game_session_dispensers.cpp`) were ported; the definition was not. Added it to `src/world/item_registry.cpp` (before `hasItemRegistry()`, upstream's position and code verbatim: suffix/prefix matching on the item name → `item.armor.equip_*` sound names).
+
+Next: harvest the runs of fixes 1–5 — the Android build should now link, and the Linux/Windows/macOS PR runs will exercise the rest (including the Windows-only SM3/D3D9 sources, which no other platform compiles). Repeat until all workflows are green.
 
 ## Re-checking this log later
 
