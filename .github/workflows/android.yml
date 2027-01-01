@@ -174,7 +174,10 @@ jobs:
             grep -Ei "targetSdkVersion:'34'" apk-badging.txt
             unzip -l "$apk" > apk-contents.txt
             # The packaging script disables PNG crunching, so this also checks the actual artifact.
-            unzip -p "$apk" res/drawable-nodpi/icon.png > "$RUNNER_TEMP/apk-icon.png"
+            # aapt2 can add a version qualifier to the drawable directory.
+            icon_path=$(unzip -Z1 "$apk" | grep -E '^res/drawable-nodpi[^/]*/icon\.png$' | head -1)
+            [ -n "$icon_path" ]
+            unzip -p "$apk" "$icon_path" > "$RUNNER_TEMP/apk-icon.png"
             cmp launcher/assets/btelcon_icon.png "$RUNNER_TEMP/apk-icon.png"
             grep -F "lib/$ANDROID_ABI/libfalcon_game.so" apk-contents.txt
             grep -F "lib/$ANDROID_ABI/libfalcon_launcher.so" apk-contents.txt
