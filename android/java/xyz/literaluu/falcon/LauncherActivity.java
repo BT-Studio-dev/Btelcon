@@ -90,6 +90,7 @@ public final class LauncherActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(themeBackground());
         setContentView(root);
+        hideSystemUi();
         try {
             dataDirectory(this);
             nativeStart(utf8(getFilesDir().getAbsolutePath()), utf8(roots(this).getAbsolutePath()));
@@ -121,6 +122,23 @@ public final class LauncherActivity extends Activity {
         } catch (IOException e) {
             throw new IllegalStateException("the app's own files are missing", e);
         }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) hideSystemUi();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideSystemUi() {
+        // Keep the system navigation buttons out of the launcher's WebView. Sticky immersion lets
+        // a swipe reveal them temporarily without leaving immersive mode after the first swipe.
+        int systemUi = getWindow().getDecorView().getSystemUiVisibility();
+        systemUi |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        getWindow().getDecorView().setSystemUiVisibility(systemUi);
     }
 
     @Override
