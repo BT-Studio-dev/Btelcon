@@ -2196,7 +2196,10 @@ void App::installWorldTask(const json& id, std::string projectId, std::string ti
         }
         return finish(title.empty() ? projectId : title, nullptr);
     }
-    auto finishError = [&](std::string code, std::string message) { return finish("", &Error{code, message}); };
+    auto finishError = [&](std::string code, std::string message) {
+        const Error error{code, message};
+        return finish("", &error);
+    };
     // Worlds are .zip files, filed under a game version; when none is filed under this one, the newest of any version.
     auto file = modrinth_.chooseFile(projectId, options_.gameVersion, "", ".zip");
     if (!file && file.error.code == "no_file") file = modrinth_.chooseFile(projectId, "", "", ".zip");
