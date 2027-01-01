@@ -7,6 +7,7 @@
 
 #include "falcon/platform/tls_http.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
@@ -22,6 +23,7 @@ namespace {
 constexpr int kConnectTimeoutMs = 15000;
 constexpr int kIoTimeoutMs = 30000;
 constexpr int kMaxRedirects = 8;
+constexpr auto kRequestDeadline = std::chrono::seconds(60);  // a whole answer, however slowly it drips (the socket timeout alone bounds only each wait)
 
 using Sink = std::function<bool(const char*, std::size_t)>;
 
@@ -40,12 +42,19 @@ public:
     HttpResponse request(const std::string& method, const std::string& url, const HttpHeaders& headers, const std::string& body) override {
         HttpResponse out;
         falcon::HttpHead head;
+        const auto deadline = std::chrono::steady_clock::now() + kRequestDeadline;
+        bool timedOut = false;
         const bool ok = perform(method, url, headers, body, head, nullptr, [&](const char* data, std::size_t size) {
+            if (std::chrono::steady_clock::now() > deadline) {
+                timedOut = true;
+                return false;
+            }
             out.body.append(data, size);
             return true;
         }, out.error);
         if (!ok) {
             out.body.clear();
+            if (timedOut) out.error = "the server took too long to answer";
             return out;  // (status 0: no answer, and why)
         }
         out.status = head.status;

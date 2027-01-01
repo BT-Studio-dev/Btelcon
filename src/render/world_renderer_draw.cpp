@@ -1258,7 +1258,9 @@ void WorldRenderer::collectVisibleByTraversal(const Camera& camera, const Frustu
 // works out (the game's own light map, with the overworld's daytime values). The filter blends the levels between, as in the game.
 void WorldRenderer::updateLightmap() {
     if (lightmapTex_ == 0) return;
-    float texels[16 * 16 * 4];
+    // Eight bits a channel, like the game's own light map: a 16x16 table loses nothing visible, and a half-float texture filtered
+    // LINEAR is incomplete on OpenGL ES without OES_texture_half_float_linear, which samples as black (the world went black on Android).
+    unsigned char texels[16 * 16 * 4];
     for (int b = 0; b < 16; ++b) {
         for (int s = 0; s < 16; ++s) {
             const float sky = static_cast<float>(s) / 15.0f;
@@ -1284,17 +1286,17 @@ void WorldRenderer::updateLightmap() {
             if (effectDim_ < 1.0f) {
                 for (float& c : color) c *= effectDim_;
             }
-            float* texel = &texels[(b * 16 + s) * 4];
-            texel[0] = color[0];
-            texel[1] = color[1];
-            texel[2] = color[2];
-            texel[3] = 1.0f;
+            unsigned char* texel = &texels[(b * 16 + s) * 4];
+            texel[0] = static_cast<unsigned char>(color[0] * 255.0f + 0.5f);
+            texel[1] = static_cast<unsigned char>(color[1] * 255.0f + 0.5f);
+            texel[2] = static_cast<unsigned char>(color[2] * 255.0f + 0.5f);
+            texel[3] = 255;
             lightmapTexels_[static_cast<std::size_t>(b * 16 + s)] = {color[0], color[1], color[2]};
         }
     }
     gl::ActiveTexture(gl::TEXTURE0 + 2);
     gl::BindTexture(gl::TEXTURE_2D, lightmapTex_);
-    gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(gl::RGBA16F), 16, 16, 0, gl::RGBA, gl::FLOAT, texels);
+    gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(gl::RGBA8), 16, 16, 0, gl::RGBA, gl::UNSIGNED_BYTE, texels);
     gl::ActiveTexture(gl::TEXTURE0);
     lightmapBrightness_ = brightness_;
     lightmapNightVision_ = effectNightVision_;

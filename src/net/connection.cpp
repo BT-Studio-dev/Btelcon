@@ -210,6 +210,12 @@ void Connection::readLoop() {
                 int outLength = 0;
                 char* inflated = stbi_zlib_decode_malloc(reinterpret_cast<const char*>(r.here()), static_cast<int>(r.left()), &outLength);
                 if (inflated == nullptr) {
+                    // Some servers send the compressed bytes as a raw deflate stream, without the zlib wrapper above expects:
+                    // unpack those too, the packet itself carrying the size they unpack to. (Wrapper first: it is what vanilla sends.)
+                    inflated = stbi_zlib_decode_malloc_guesssize_headerflag(reinterpret_cast<const char*>(r.here()), static_cast<int>(r.left()), dataLength, &outLength, 0);
+                }
+                if (inflated == nullptr) {
+                    falcon::log::line("could not unpack a compressed packet: %d bytes in, %d bytes expected\n", static_cast<int>(r.left()), dataLength);
                     setClosed("a compressed packet could not be unpacked");
                     break;
                 }

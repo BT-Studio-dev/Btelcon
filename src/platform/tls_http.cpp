@@ -17,11 +17,15 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
+#include <thread>
 
 namespace falcon {
 
@@ -77,8 +81,41 @@ int connectSocket(const std::string& host, int port, int connectTimeoutMs, std::
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
+    // The name lookup with a bound: getaddrinfo has no timeout of its own, and a resolver that does not answer would otherwise hold the caller
+    // (on Android, for minutes). The lookup runs on its own thread; if the wait runs out it owns the result and frees it when it lands.
+    struct Lookup {
+        addrinfo* found = nullptr;
+        bool done = false;
+        bool abandoned = false;
+    };
+    const auto lookup = std::make_shared<Lookup>();
+    const auto lookupMutex = std::make_shared<std::mutex>();
+    const auto lookupReady = std::make_shared<std::condition_variable>();
+    std::thread([lookup, lookupMutex, lookupReady, host, service = std::to_string(port), hints] {
+        addrinfo* found = nullptr;
+        getaddrinfo(host.c_str(), service.c_str(), &hints, &found);
+        bool giveUp = false;
+        {
+            const std::lock_guard<std::mutex> lock(*lookupMutex);
+            lookup->found = found;
+            lookup->done = true;
+            giveUp = lookup->abandoned;
+        }
+        if (giveUp) freeaddrinfo(found);
+        lookupReady->notify_all();
+    }).detach();
     addrinfo* found = nullptr;
-    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &found) != 0 || found == nullptr) {
+    {
+        std::unique_lock<std::mutex> lock(*lookupMutex);
+        if (!lookupReady->wait_for(lock, std::chrono::milliseconds(connectTimeoutMs), [&] { return lookup->done; })) {
+            lookup->abandoned = true;
+            if (lookup->done && lookup->found != nullptr) freeaddrinfo(lookup->found);  // (the lookup landed as the wait ran out: the thread will not free it)
+            error = "no internet connection (could not find " + host + ")";
+            return -1;
+        }
+        found = lookup->found;
+    }
+    if (found == nullptr) {
         error = "no internet connection (could not find " + host + ")";
         return -1;
     }

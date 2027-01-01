@@ -113,14 +113,22 @@ export function ShadersPage({ state }: { state: LauncherState }) {
     const mine = ++latest.current;
     setLoading(true);
     setError(null);
+    // A request that never answers must not hold the spinner for ever: the native side bounds it too, but this says so sooner and lets the player retry.
+    const gaveUp = window.setTimeout(() => {
+      if (mine !== latest.current) return;
+      setLoading(false);
+      setError({ code: 'network', message: 'The search took too long. Check your connection and try again.' });
+    }, 45000);
     call<ShaderSearchResult>('searchShaders', { query, offset })
       .then((result) => {
+        window.clearTimeout(gaveUp);
         if (mine !== latest.current || result.superseded) return;
         setListings((previous) => (offset === 0 ? result.hits : [...previous, ...result.hits]));
         setTotal(result.total);
         setLoading(false);
       })
       .catch((reason: Error & { code?: string }) => {
+        window.clearTimeout(gaveUp);
         if (mine !== latest.current) return;
         setError({ code: 'network', message: reason.message });
         setLoading(false);
