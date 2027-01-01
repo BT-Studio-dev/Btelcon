@@ -7,11 +7,11 @@ const points = [
   },
   {
     title: 'The same world, from the seed',
-    text: 'Terrain is a port of the game’s world generator, checked against the real game until the blocks match. Caves, ores, the Nether and the End are there; decoration is Falcon’s own approximation.',
+    text: 'Terrain is a port of the game’s world generator, checked against the real game until the blocks match. Caves, ores, the Nether and the End are there; decoration is Btelcon’s own approximation.',
   },
   {
     title: 'Nothing borrowed',
-    text: 'Falcon contains no textures, sounds, data or code from Minecraft. The launcher reads the copy of the game you own and downloads the rest from Mojang, for your account.',
+    text: 'Btelcon contains no textures, sounds, data or code from Minecraft. The launcher reads the copy of the game you own and downloads the rest from Mojang, for your account.',
   },
 ];
 
@@ -21,14 +21,14 @@ export function Client() {
       id="client"
       index="01"
       title="A client, not an emulator."
-      lead="Falcon reimplements Minecraft: Java Edition’s client in C++20, one subsystem at a time, and checks it against the real game. Your copy of the game supplies the pictures and sounds; the program that draws them is Falcon’s."
+      lead="Btelcon reimplements Minecraft: Java Edition’s client in C++20, one subsystem at a time, and checks it against the real game. Your copy of the game supplies the pictures and sounds; the program that draws them is Btelcon’s."
     >
       <figure className="framed">
         <div className="window-bar mono">
-          <span>falcon</span>
+          <span>btelcon</span>
           <span>title screen</span>
         </div>
-        <img src="/title.jpg" alt="Falcon’s title screen" width="1600" height="900" loading="lazy" />
+        <img src="/title.jpg" alt="Btelcon’s title screen" width="1600" height="900" loading="lazy" />
         <figcaption>The title screen, drawn from your own game files.</figcaption>
       </figure>
 
@@ -43,7 +43,7 @@ export function Client() {
           </li>
         ))}
       </ol>
-      <p className="note">The screens, the font and the sounds come from the copy of the game on your device. What is on this page is Falcon’s own picture of it.</p>
+      <p className="note">The screens, the font and the sounds come from the copy of the game on your device. What is on this page is Btelcon’s own picture of it.</p>
     </Section>
   );
 }

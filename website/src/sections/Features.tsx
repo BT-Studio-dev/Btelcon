@@ -10,7 +10,7 @@ export function Features() {
       title="What is already working."
       lead={
         <>
-          Falcon’s own subsystems, and where the game has a rule, Falcon follows it. What is still missing is in the <a className="inline-link" href="#status">status section</a>.
+          Btelcon’s own subsystems, and where the game has a rule, Btelcon follows it. What is still missing is in the <a className="inline-link" href="#status">status section</a>.
         </>
       }
     >

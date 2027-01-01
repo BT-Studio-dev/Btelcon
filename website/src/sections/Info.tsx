@@ -1,4 +1,4 @@
-import { REPO, faq, missing, steps } from '../data';
+import { README, faq, missing, steps } from '../data';
 import { Arrow } from '../icons';
 import { Section } from '../ui';
 
@@ -8,7 +8,7 @@ export function Start() {
       id="start"
       index="06"
       title="Three steps. You bring the game you own."
-      lead="Falcon ships no Minecraft files. The launcher signs you in, checks the account and fetches what the client needs, then starts it."
+      lead="Btelcon ships no Minecraft files. The launcher signs you in, checks the account and fetches what the client needs, then starts it."
     >
       <ol className="rows">
         {steps.map((s) => (
@@ -47,7 +47,7 @@ export function Status() {
       index="07"
       alt
       title="Not finished."
-      lead="Falcon is usable, but it is not the whole game yet. This is what is missing, so that nobody is surprised."
+      lead="Btelcon is usable, but it is not the whole game yet. This is what is missing, so that nobody is surprised."
     >
       <ul className="missing">
         {missing.map((m) => (
@@ -58,7 +58,7 @@ export function Status() {
         Shader packs are <strong>not finished</strong>: they render much further than before, but expect a preview, not a finished engine.
       </p>
       <p className="note">
-        <a className="text-link" href={`${REPO}#readme`} target="_blank" rel="noreferrer">
+        <a className="text-link" href={`${README}`} target="_blank" rel="noreferrer">
           The complete list is in the README
           <Arrow />
         </a>

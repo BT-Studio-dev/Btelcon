@@ -42,10 +42,10 @@ export function Hero() {
 
         <figure className="window">
           <div className="window-bar mono">
-            <span>falcon</span>
+            <span>btelcon</span>
             <span>singleplayer · render distance 14</span>
           </div>
-          <img src="/world.jpg" alt="A snowy hill above a lake, rendered by Falcon" width="1280" height="720" fetchPriority="high" />
+          <img src="/world.jpg" alt="A snowy hill above a lake, rendered by Btelcon" width="1280" height="720" fetchPriority="high" />
         </figure>
       </div>
     </section>

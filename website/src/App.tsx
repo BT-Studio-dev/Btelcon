@@ -1,4 +1,4 @@
-import { LICENSE, REPO, VERSION, downloadUrl, downloads, memory, memoryRatio, platforms, startup } from './data';
+import { DOCS, LICENSE, README, REPO, VERSION, downloadUrl, downloads, memory, memoryRatio, platforms, startup } from './data';
 import { Download, GitHub } from './icons';
 import { Hero } from './Hero';
 import { Client } from './sections/Client';
@@ -15,9 +15,9 @@ function Nav() {
   return (
     <header className="nav">
       <div className="container nav-inner">
-        <a className="brand" href="#top" aria-label="Falcon, back to the top">
+        <a className="brand" href="#top" aria-label="Btelcon, back to the top">
           <img src="/falcon.png" alt="" width="24" height="24" />
-          <span>Falcon</span>
+          <span>Btelcon</span>
         </a>
 
         <nav className="nav-links" aria-label="Sections">
@@ -30,7 +30,7 @@ function Nav() {
         </nav>
 
         <div className="nav-actions">
-          <a className="nav-gh" href={REPO} target="_blank" rel="noreferrer" aria-label="Falcon on GitHub">
+          <a className="nav-gh" href={REPO} target="_blank" rel="noreferrer" aria-label="Btelcon on GitHub">
             <GitHub />
           </a>
           <a className="btn btn-primary btn-sm" href={downloadUrl(win.file, win.url)} download={win.url ? undefined : true}>
@@ -72,7 +72,7 @@ function Footer() {
         <div className="footer-brand">
           <a className="brand" href="#top">
             <img src="/falcon.png" alt="" width="24" height="24" />
-            <span>Falcon</span>
+            <span>Btelcon</span>
           </a>
           <p>A Minecraft: Java Edition 26.4 client for {platforms.join(', ')}, rebuilt in C++, with its source on GitHub.</p>
           <p className="mono dim">
@@ -88,26 +88,26 @@ function Footer() {
           <a href={`${REPO}/releases`} target="_blank" rel="noreferrer">
             Releases
           </a>
-          <a href={`${REPO}#readme`} target="_blank" rel="noreferrer">
+          <a href={`${README}`} target="_blank" rel="noreferrer">
             README
           </a>
-          <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/LICENSE`} target="_blank" rel="noreferrer">
             Licence
           </a>
         </nav>
 
         <nav className="footer-col" aria-label="Documentation">
           <h3>Documentation</h3>
-          <a href={`${REPO}/blob/main/docs/performance.md`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/docs/performance.md`} target="_blank" rel="noreferrer">
             Performance
           </a>
-          <a href={`${REPO}/blob/main/docs/vs-vanilla.md`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/docs/vs-vanilla.md`} target="_blank" rel="noreferrer">
             Against vanilla
           </a>
-          <a href={`${REPO}/blob/main/docs/RENDERING.md`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/docs/RENDERING.md`} target="_blank" rel="noreferrer">
             Rendering
           </a>
-          <a href={`${REPO}/blob/main/docs/GAMEPLAY.md`} target="_blank" rel="noreferrer">
+          <a href={`${DOCS}/docs/GAMEPLAY.md`} target="_blank" rel="noreferrer">
             Gameplay
           </a>
         </nav>

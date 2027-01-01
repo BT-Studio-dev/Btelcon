@@ -41,7 +41,7 @@ export function DownloadBand() {
               ))}
             </div>
             <p className="note">
-              For online play, you need a Microsoft account that owns Java Edition; a locally named offline single-player profile is also available. Falcon contains no Minecraft assets or code; everything it draws comes from the copy of the game on your device.
+              For online play, you need a Microsoft account that owns Java Edition; a locally named offline single-player profile is also available. Btelcon contains no Minecraft assets or code; everything it draws comes from the copy of the game on your device.
             </p>
           </div>
         </div>

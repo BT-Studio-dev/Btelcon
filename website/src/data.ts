@@ -2,9 +2,12 @@
 // docs/vs-vanilla.md (docs/benchmarks/vs-vanilla.json) and docs/performance.md; change them together with those files.
 
 export const VERSION = '1.5.2-beta.1';
-export const REPO = 'https://github.com/BT-Studio-dev/Falcon-Android';
+export const REPO = 'https://github.com/BT-Studio-dev/Btelcon';
 export const RELEASE = `${REPO}/releases/tag/v${VERSION}`;
 export const RELEASE_DOWNLOAD = `${REPO}/releases/download/v${VERSION}`;
+// The docs and licence live on the published beta tag: `main` is only the repository's initial README, so a /blob/main/ link is a 404.
+export const DOCS = `${REPO}/blob/v${VERSION}`;
+export const README = `${DOCS}/README.md`;
 export const LICENSE = 'Source available';
 
 // Release assets use their published names. Workflow artifacts are linked to their artifact pages: GitHub serves those as ZIPs, not as a
@@ -113,19 +116,19 @@ export const memoryRatio = Math.round((memory.vanilla.mb / memory.falcon.mb) * 1
 export const caveats = [
   {
     title: 'Vanilla does more.',
-    text: 'It generates structures and every feature of the world, runs mobs (animals were in view), particles and the server tick. Falcon’s singleplayer has none of those yet, so part of the difference is work Falcon does not do.',
+    text: 'It generates structures and every feature of the world, runs mobs (animals were in view), particles and the server tick. Btelcon’s singleplayer has none of those yet, so part of the difference is work Btelcon does not do.',
   },
   {
     title: 'No frame rate comparison.',
-    text: 'Vanilla’s frames per second were not measured, so there is no claim about them. Falcon’s frame times are only compared with Falcon’s own earlier renderer.',
+    text: 'Vanilla’s frames per second were not measured, so there is no claim about them. Btelcon’s frame times are only compared with its own earlier renderer.',
   },
   {
     title: 'How “in the world” was timed.',
-    text: 'Vanilla: until its log says the player has logged in, a moment before the first picture, which favours vanilla slightly. Falcon: until it says the spawn area is loaded.',
+    text: 'Vanilla: until its log says the player has logged in, a moment before the first picture, which favours vanilla slightly. Btelcon: until it says the spawn area is loaded.',
   },
   {
     title: 'Different windows.',
-    text: 'Vanilla ran in a visible 854×480 window, Falcon in a hidden window of that size (start-up and memory depend little on that; a frame rate would). Falcon’s player stood where vanilla’s spawned.',
+    text: 'Vanilla ran in a visible 854×480 window, Btelcon in a hidden window of that size (start-up and memory depend little on that; a frame rate would). Btelcon’s player stood where vanilla’s spawned.',
   },
   {
     title: 'Few runs, one PC.',
@@ -200,10 +203,10 @@ export const features: Feature[] = [
 ];
 
 export const shots = [
-  { src: '/world.jpg', alt: 'A snowy hill above a lake in a Falcon singleplayer world', caption: 'A singleplayer world at render distance 14' },
-  { src: '/valley.jpg', alt: 'A birch valley with a river, in Falcon', caption: 'A valley from the world generator' },
-  { src: '/chasm.jpg', alt: 'A chasm and a lake, rendered by Falcon', caption: 'Caves and a chasm, seen from above' },
-  { src: '/title.jpg', alt: 'Falcon’s title screen', caption: 'The title screen, from your own game files' },
+  { src: '/world.jpg', alt: 'A snowy hill above a lake in a Btelcon singleplayer world', caption: 'A singleplayer world at render distance 14' },
+  { src: '/valley.jpg', alt: 'A birch valley with a river, in Btelcon', caption: 'A valley from the world generator' },
+  { src: '/chasm.jpg', alt: 'A chasm and a lake, rendered by Btelcon', caption: 'Caves and a chasm, seen from above' },
+  { src: '/title.jpg', alt: 'Btelcon’s title screen', caption: 'The title screen, from your own game files' },
 ];
 
 export const changelog = [
@@ -375,37 +378,37 @@ export const steps = [
   {
     n: '01',
     title: 'Sign in',
-    text: 'The launcher opens Microsoft’s own sign-in page. Your password never goes through Falcon. It then checks with Mojang that the account owns Java Edition.',
+    text: 'The launcher opens Microsoft’s own sign-in page. Your password never goes through Btelcon. It then checks with Mojang that the account owns Java Edition.',
   },
   {
     n: '02',
     title: 'Download',
-    text: 'On the first Play it downloads the game’s pictures, sounds and languages from Mojang for your account, and Falcon’s data tables (2.4 MB) from this project’s release.',
+    text: 'On the first Play it downloads the game’s pictures, sounds and languages from Mojang for your account, and Btelcon’s data tables (2.4 MB) from this project’s release.',
   },
   {
     n: '03',
     title: 'Play',
-    text: 'It starts the client, which checks with Mojang again that the account owns the game before it opens. The world is made by Falcon’s own generator.',
+    text: 'It starts the client, which checks with Mojang again that the account owns the game before it opens. The world is made by Btelcon’s own generator.',
   },
 ];
 
 export const faq = [
-  { q: 'Is Falcon made by Mojang or Microsoft?', a: 'No. It is an independent project, not approved by or connected to Mojang or Microsoft. “Minecraft” is a trademark of Mojang Synergies AB.' },
+  { q: 'Is Btelcon made by Mojang or Microsoft?', a: 'No. It is an independent project, not approved by or connected to Mojang or Microsoft. “Minecraft” is a trademark of Mojang Synergies AB.' },
   {
     q: 'Which systems does it run on?',
     a: 'Windows 10 and 11 (64-bit), 64-bit Linux with glibc 2.35 or newer, macOS 13+ (x86_64 in this beta), and Android 8.0+ (APK artifacts for arm64-v8a, armeabi-v7a and x86_64). The Linux launcher shows its window with WebKitGTK 4.1 (on Debian and Ubuntu: sudo apt install libwebkit2gtk-4.1-0).',
   },
-  { q: 'Do I need to buy Minecraft?', a: 'For online play, yes. Falcon also has a locally named offline single-player profile; online features still use your Microsoft account.' },
-  { q: 'Do I need Java installed?', a: 'No. Falcon is a native C++ program with no JVM. It does read the files of a copy of the game you own — the launcher downloads the assets for you — but it never starts Java.' },
+  { q: 'Do I need to buy Minecraft?', a: 'For online play, yes. Btelcon also has a locally named offline single-player profile; online features still use your Microsoft account.' },
+  { q: 'Do I need Java installed?', a: 'No. Btelcon is a native C++ program with no JVM. It does read the files of a copy of the game you own — the launcher downloads the assets for you — but it never starts Java.' },
   {
     q: 'What does the launcher download?',
-    a: 'The game’s pictures, sounds and languages from Mojang’s own servers, for your account, and Falcon’s data tables (about 2.4 MB, a zip on this project’s GitHub release) which it checks against a hash it carries. The tables are derived from the game’s data: block and item numbers, shapes, facts. No textures, sounds or code.',
+    a: 'The game’s pictures, sounds and languages from Mojang’s own servers, for your account, and Btelcon’s data tables (about 2.4 MB, a zip on this project’s GitHub release) which it checks against a hash it carries. The tables are derived from the game’s data: block and item numbers, shapes, facts. No textures, sounds or code.',
   },
   {
     q: 'Do shader packs work?',
     a: 'Many do. BSL, Complementary (Reimagined and Unbound), rethinking-voxels, Sildur’s and superDuperVanilla look right; some others still draw dark or washed out. Shader packs need OpenGL, not Vulkan.',
   },
-  { q: 'Why does the sign-in page say “Minecraft”?', a: 'Falcon uses the Minecraft launcher’s public sign-in identity, as other third-party launchers do, so no registration is needed. Falcon is not an approved application of Mojang’s, and Mojang could change what that identity accepts.' },
+  { q: 'Why does the sign-in page say “Minecraft”?', a: 'Btelcon uses the Minecraft launcher’s public sign-in identity, as other third-party launchers do, so no registration is needed. Btelcon is not an approved application of Mojang’s, and Mojang could change what that identity accepts.' },
   { q: 'Can I use it on a server?', a: 'It joins servers of version 26.3. Some servers kick unknown clients and anti-cheat plugins may object to it; use it at your own risk.' },
   { q: 'Where is the code?', a: 'On GitHub. It is source available: using the code needs permission.' },
 ];

@@ -15,7 +15,7 @@ export function Screens() {
     <Section
       id="screens"
       index="03"
-      title="Screenshots from Falcon."
+      title="Screenshots from Btelcon."
       lead="Taken from the client itself, with the menus and the world read from the game’s files on the player’s device. Nothing retouched, no other game."
     >
       <div className="shots">

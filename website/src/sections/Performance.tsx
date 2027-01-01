@@ -1,4 +1,4 @@
-import { REPO, caveats, downloads, memory, memoryRatio, startup, startupRatio } from '../data';
+import { DOCS, caveats, downloads, memory, memoryRatio, startup, startupRatio } from '../data';
 import { Bar, Section } from '../ui';
 
 export function Performance() {
@@ -16,8 +16,8 @@ export function Performance() {
       }
       lead={
         <>
-          Falcon and the vanilla Java client, 26.3, in the same world with the same seed at render distance 8 on one PC. These are start-up time and memory.{' '}
-          <strong>Frame rate was not compared</strong>, and vanilla does more work than Falcon does.
+          Btelcon and the vanilla Java client, 26.3, in the same world with the same seed at render distance 8 on one PC. These are start-up time and memory.{' '}
+          <strong>Frame rate was not compared</strong>, and vanilla does more work than Btelcon does.
         </>
       }
     >
@@ -26,17 +26,17 @@ export function Performance() {
           <h3>From starting the program to being in the world</h3>
           <p className="chart-spec mono">Seconds · lower is better</p>
           <Bar label="Vanilla 26.3" value={startup.vanilla.seconds} decimals={1} suffix=" s" scale={startup.scale} note={`Two runs: ${startup.vanilla.runs}.`} />
-          <Bar label="Falcon, first start" value={startup.falconFirst.seconds} decimals={1} suffix=" s" scale={startup.scale} falcon note={`Three runs: ${startup.falconFirst.runs}.`} />
-          <Bar label="Falcon, later starts" value={startup.falconLater.seconds} decimals={1} suffix=" s" scale={startup.scale} falcon note={`Two runs: ${startup.falconLater.runs}.`} />
+          <Bar label="Btelcon, first start" value={startup.falconFirst.seconds} decimals={1} suffix=" s" scale={startup.scale} falcon note={`Three runs: ${startup.falconFirst.runs}.`} />
+          <Bar label="Btelcon, later starts" value={startup.falconLater.seconds} decimals={1} suffix=" s" scale={startup.scale} falcon note={`Two runs: ${startup.falconLater.runs}.`} />
         </div>
 
         <div className="chart">
           <h3>Memory 30 seconds after the world is ready</h3>
           <p className="chart-spec mono">Megabytes · lower is better</p>
           <Bar label="Vanilla 26.3, render distance 8" value={memory.vanilla.mb} suffix=" MB" scale={memory.scale} note={`One run. Private memory ${memory.vanilla.privateMb} MB.`} />
-          <Bar label="Falcon, render distance 8" value={memory.falcon.mb} suffix=" MB" scale={memory.scale} falcon note={`Three runs. Private memory ${memory.falcon.privateMb} MB.`} />
+          <Bar label="Btelcon, render distance 8" value={memory.falcon.mb} suffix=" MB" scale={memory.scale} falcon note={`Three runs. Private memory ${memory.falcon.privateMb} MB.`} />
           <Bar
-            label="Falcon, render distance 16"
+            label="Btelcon, render distance 16"
             value={memory.falcon16.mb}
             suffix=" MB"
             scale={memory.scale}
@@ -49,7 +49,7 @@ export function Performance() {
       <dl className="figures">
         <div>
           <dt className="mono">−33%</dt>
-          <dd>GPU time of the world pass at render distance 32, against Falcon’s own earlier renderer. CPU time −36%, the same pictures.</dd>
+          <dd>GPU time of the world pass at render distance 32, against Btelcon’s own earlier renderer. CPU time −36%, the same pictures.</dd>
         </div>
         <div>
           <dt className="mono">{downloads[0].size ?? downloads[0].format}</dt>
@@ -71,8 +71,8 @@ export function Performance() {
           ))}
         </ul>
         <p>
-          The scripts, raw numbers and method are in the repository: <a href={`${REPO}/blob/main/docs/vs-vanilla.md`}>docs/vs-vanilla.md</a> and{' '}
-          <a href={`${REPO}/blob/main/docs/performance.md`}>docs/performance.md</a>.
+          The scripts, raw numbers and method are in the repository: <a href={`${DOCS}/docs/vs-vanilla.md`}>docs/vs-vanilla.md</a> and{' '}
+          <a href={`${DOCS}/docs/performance.md`}>docs/performance.md</a>.
         </p>
       </details>
     </Section>
