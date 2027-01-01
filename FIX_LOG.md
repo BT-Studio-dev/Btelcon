@@ -128,7 +128,9 @@ Raw step logs could not be downloaded from this sandbox (the log host is outside
 
 6. **Builds green everywhere; the Test step is the remaining failure.** With fixes 1–5: the Android PR run (`53165994787`) passed completely — build on all 3 ABIs, APK packaging (PR disposable key), ABI/min-SDK verification, and the x86_64 emulator smoke test. Linux (`53165994814`), Windows (`53165995180`) and macOS x2 (`53165994797`) PR runs pass both build steps — including the Windows-only SM3/D3D9 sources, which compiled and linked clean — and fail only at `Test`. The Android *push* runs stop at `Package the APK`: "ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD are required outside pull-request test builds". Those signing secrets lived in `deleted-wrong-` and do not transfer between repositories; re-add them in Settings → Secrets → Actions for signed push builds (PR builds already work with the disposable key). To surface the test failures, the Test steps in `linux.yml`/`macos.yml`/`windows.yml` now tee their log and a `Report test failures` step publishes the `CHECK failed` lines, the ctest summary and any test compile errors as annotations, like the build reporter.
 
-Next: harvest the test-failure annotations, fix the named tests/code, and repeat until the Test steps are green too.
+7. **Give the test support header the two lines the ported saved-regions test needs.** The first test harvest (Linux run `53168780762`) showed the Test step failing at *compile* time in `tests/test_client_player_world.cpp`: `SavedRegions` incomplete type (:1275) and `test_saved_regions` undeclared at its call (:945). Upstream's `tests/test_support.hpp` gained `#include "falcon/world/vanilla_world.hpp"` (after `nbt.hpp`) and the `void test_saved_regions();` forward declaration (after `test_player_physics();`) when the test was added; both lines were missing here. Added exactly those two lines (the files are otherwise identical to upstream).
+
+Next: re-harvest from the Test steps — further test compile errors or actual `CHECK failed` failures may surface now that this file compiles.
 
 ## Re-checking this log later
 
