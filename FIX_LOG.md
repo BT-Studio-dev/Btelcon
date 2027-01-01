@@ -130,7 +130,9 @@ Raw step logs could not be downloaded from this sandbox (the log host is outside
 
 7. **Give the test support header the two lines the ported saved-regions test needs.** The first test harvest (Linux run `53168780762`) showed the Test step failing at *compile* time in `tests/test_client_player_world.cpp`: `SavedRegions` incomplete type (:1275) and `test_saved_regions` undeclared at its call (:945). Upstream's `tests/test_support.hpp` gained `#include "falcon/world/vanilla_world.hpp"` (after `nbt.hpp`) and the `void test_saved_regions();` forward declaration (after `test_player_physics();`) when the test was added; both lines were missing here. Added exactly those two lines (the files are otherwise identical to upstream).
 
-Next: re-harvest from the Test steps — further test compile errors or actual `CHECK failed` failures may surface now that this file compiles.
+8. **Update the stale water-fog test expectation.** With fix 7 the suites compile and run: 15 of 16 pass (Linux run `53170220246`), with a single `CHECK failed: table.size() == 2` in `tests/test_client_core.cpp:411`. The ported `WaterFogTable::load` (identical to upstream) also records a biome's `visual/sky_color`/`fog_color`, so `plains` (sky colour only in the test data) now counts — size 3, as upstream's updated test expects. The hand merge had kept the old expectation; replaced it with upstream's (`size() == 3` plus the plains-sky/swamp-no-sky check). Implementation was not touched.
+
+Next: re-run the Test steps — remaining steps after Test in the Linux workflow (launcher checks, screenshots, game-data tests) have not been exercised yet either.
 
 ## Re-checking this log later
 
