@@ -40,7 +40,7 @@ All checks below were run against the imported tree in this repository on 2027-0
 
 ### Not verified here (honest limits)
 
-- **Full C++ build / native tests:** not run. A CMake configure was attempted in this sandbox and stopped at GLFW's `wayland-scanner` check — this environment lacks the OpenGL/X11/Wayland development packages (it has no `cmake`/`ninja` either; both were pip-installed for the attempt). This is an environment limit, not a code failure: the imported GitHub workflows (`.github/workflows/windows.yml`, `linux.yml`, `macos.yml`, `android.yml`, `vulkan.yml`, shaderpack/win32) install their own dependencies and will do the full build and test suites on push. Run `cmake --preset release && cmake --build --preset check` on a machine with the deps from `docs/BUILDING.md` for the local equivalent.
+- **Full C++ build / native tests:** not run. A CMake configure was attempted in this sandbox and stopped at GLFW's `wayland-scanner` check — this environment lacks the OpenGL/X11/Wayland development packages (it has no `cmake`/`ninja` either; both were pip-installed for the attempt). This is an environment limit, not a code failure: the imported GitHub workflows (`.github/workflows/windows.yml`, `linux.yml`, `macos.yml`, `android.yml`, `vulkan.yml`, shaderpack/win32) install their own dependencies and will do the full build and test suites on push. Run `cmake --preset release && cmake --build --preset check` on a machine with the deps from `docs/BUILDING.md` for the local equivalent. (Update below, same day: those workflows have now run on PR #1 — see "Final check results".)
 - **Running the game/launcher/Android emulator:** not done here (needs a Minecraft installation and the Android SDK/emulator); the Android workflow's emulator step covers the launcher smoke test in CI.
 
 ## Findings left as-is (inherited from source, flagged not changed)
@@ -133,6 +133,18 @@ Raw step logs could not be downloaded from this sandbox (the log host is outside
 8. **Update the stale water-fog test expectation.** With fix 7 the suites compile and run: 15 of 16 pass (Linux run `53170220246`), with a single `CHECK failed: table.size() == 2` in `tests/test_client_core.cpp:411`. The ported `WaterFogTable::load` (identical to upstream) also records a biome's `visual/sky_color`/`fog_color`, so `plains` (sky colour only in the test data) now counts — size 3, as upstream's updated test expects. The hand merge had kept the old expectation; replaced it with upstream's (`size() == 3` plus the plains-sky/swamp-no-sky check). Implementation was not touched.
 
 Next: re-run the Test steps — remaining steps after Test in the Linux workflow (launcher checks, screenshots, game-data tests) have not been exercised yet either.
+
+## Final check results (2027-01-01, PR #1 head `0c2b954`)
+
+| Workflow | Run | Result |
+| --- | --- | --- |
+| Btelcon Android (pull_request) | `53171525841` | ✅ **Success** — build ×3 ABIs, package (PR disposable key), verify ABI/min-SDK, x86_64 emulator startup + HTTPS probe |
+| Linux (pull_request) | `53171525827` | ✅ **Success** — client + launcher builds, all test suites, launcher checks, window screenshots, game-data download + tests, hidden-window game run |
+| Windows (pull_request) | `53171525766` | ✅ **Success** — MinGW client + launcher build (incl. SM3/glslang/SPIRV-Cross), all test suites |
+| macOS (pull_request) | `53171525792` | ✅ **Success** — arm64 + x86_64 builds and tests (the arm64 job was first cancelled by GitHub after ~15 min queued with no runner; re-running just that job passed) |
+| Btelcon Android (push) | `53171519777` | ❌ Stops at `Package the APK`: signing secrets not present in this repository (see entry 6) — **action for the owner:** add `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` under Settings → Secrets → Actions. Everything before that step (builds) passes. |
+
+Not yet exercised: `vulkan.yml` and `win32.yml` trigger only on push to `main` (or manual dispatch), so they will first run after PR #1 merges. Their code paths (Vulkan build, 32-bit Windows) compile the same sources that are green above, but they have not been run from this branch.
 
 ## Re-checking this log later
 
