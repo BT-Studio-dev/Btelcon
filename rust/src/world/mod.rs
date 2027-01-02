@@ -34,14 +34,21 @@ pub struct Chunk {
     chunk_z: i32,
     /// Row-major: `((y_local * 16) + z) * 16 + x`, `y_local` counted from [`MIN_Y`].
     blocks: Vec<u16>,
+    /// Per-block sky light (0..15), same indexing as `blocks`. Fresh chunks are fully lit.
+    sky_levels: Vec<u8>,
+    /// Per-block block (torch/lava) light (0..15), same indexing as `blocks`.
+    block_levels: Vec<u8>,
 }
 
 impl Chunk {
     pub fn new(chunk_x: i32, chunk_z: i32) -> Self {
+        let size = (CHUNK_SIZE * HEIGHT * CHUNK_SIZE) as usize;
         Chunk {
             chunk_x,
             chunk_z,
-            blocks: vec![registry::AIR; (CHUNK_SIZE * HEIGHT * CHUNK_SIZE) as usize],
+            blocks: vec![registry::AIR; size],
+            sky_levels: vec![15; size],
+            block_levels: vec![0; size],
         }
     }
 
@@ -178,6 +185,23 @@ mod tests {
         assert_eq!(chunk.count_non_air(), 3 * 16 * 16);
         assert_eq!(chunk.get(8, MIN_Y + 1, 8), registry::DIRT);
         assert_eq!(chunk.get(8, MIN_Y + 3, 8), registry::AIR);
+    }
+
+    #[test]
+    fn light_defaults_clamps_and_outside_reads() {
+        let mut chunk = Chunk::new(0, 0);
+        // Fresh chunk: open sky above, no emitted light.
+        assert_eq!(chunk.sky_light(4, 100, 4), 15);
+        assert_eq!(chunk.block_light(4, 100, 4), 0);
+        // Outside the chunk reads like the surrounding air: sky 15, block 0.
+        assert_eq!(chunk.sky_light(-1, 100, 4), 15);
+        assert_eq!(chunk.block_light(4, MAX_Y, 4), 0);
+        assert!(!chunk.set_sky_light(4, MAX_Y, 4, 7));
+        // Levels clamp into 0..15.
+        assert!(chunk.set_sky_light(4, 100, 4, 9));
+        assert_eq!(chunk.sky_light(4, 100, 4), 9);
+        assert!(chunk.set_block_light(4, 100, 4, 200));
+        assert_eq!(chunk.block_light(4, 100, 4), 15);
     }
 
     #[test]
