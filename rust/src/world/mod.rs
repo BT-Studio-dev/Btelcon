@@ -92,6 +92,43 @@ impl Chunk {
     pub fn count_non_air(&self) -> usize {
         self.blocks.iter().filter(|&&b| b != registry::AIR).count()
     }
+
+    /// Sky light at local coordinates (0..15). Outside the chunk reads as open sky,
+    /// matching `get` reading air there.
+    pub fn sky_light(&self, x: i32, y: i32, z: i32) -> u8 {
+        match self.index(x, y, z) {
+            Some(i) => self.sky_levels[i],
+            None => 15,
+        }
+    }
+
+    /// Block light at local coordinates (0..15); outside the chunk reads as none.
+    pub fn block_light(&self, x: i32, y: i32, z: i32) -> u8 {
+        match self.index(x, y, z) {
+            Some(i) => self.block_levels[i],
+            None => 0,
+        }
+    }
+
+    pub fn set_sky_light(&mut self, x: i32, y: i32, z: i32, level: u8) -> bool {
+        match self.index(x, y, z) {
+            Some(i) => {
+                self.sky_levels[i] = level.min(15);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_block_light(&mut self, x: i32, y: i32, z: i32, level: u8) -> bool {
+        match self.index(x, y, z) {
+            Some(i) => {
+                self.block_levels[i] = level.min(15);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 #[cfg(test)]
