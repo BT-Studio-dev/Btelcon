@@ -5,6 +5,8 @@
 //! It is **not playable yet** — see `README.md` for the roadmap and what each phase adds.
 //! Everything here is standard-library only for now.
 
+pub mod inflate;
+pub mod nbt;
 pub mod net;
 pub mod render;
 pub mod version;

@@ -56,7 +56,7 @@ impl Mesh {
 
 /// Whether a block hides the faces of its neighbours. Air and lava (flowing, see-through
 /// to faces) do not; every opaque block in the skeleton registry does.
-fn is_opaque(block: u16) -> bool {
+pub(crate) fn is_opaque(block: u16) -> bool {
     block != registry::AIR && block != registry::LAVA
 }
 

@@ -29,6 +29,7 @@ fn main() {
     chunk.fill_layer(MIN_Y + 2, registry::DIRT);
     chunk.fill_layer(MIN_Y + 3, registry::GRASS_BLOCK);
 
+    compute_lighting(&mut chunk);
     let mesh = mesh_chunk(&chunk);
 
     let mut renderer = HeadlessRenderer::default();

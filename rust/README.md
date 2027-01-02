@@ -35,7 +35,7 @@ Each phase mirrors a subsystem of the C++ engine, keeping the same shapes and co
 so behaviour can be compared side by side:
 
 1. **World storage** (done) — chunks, block registry, light arrays.
-2. **World generation & saving** — superflat first, then terrain; Anvil reading/writing.
+2. **Real files: reading** (done) — NBT, DEFLATE, Anvil region decoding into chunks, stored light; plus the lighting pass for generated chunks. **Generation & saving** next: terrain/superflat generation and Anvil writing.
 3. **Meshing** — CPU side done (exposed faces with per-face light); quad expansion, UVs and GPU buffers arrive with rendering.
 4. **GPU rendering** — a wgpu backend (desktop + Android from one API), sky/fog/lightmap.
 5. **Networking** — login, chunk streaming, the packet table on top of the varint codec.
