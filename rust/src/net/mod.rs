@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn varint_roundtrip() {
-        for value in [0, 1, 63, 64, 127, 128, 255, 300, 778, 21_474_836_647, -1, -64, -2_147_483_648] {
+        for value in [0, 1, 63, 64, 127, 128, 255, 300, 778, i32::MAX, -1, -64, i32::MIN] {
             let encoded = encode_varint(value);
             assert!(encoded.len() <= 5);
             assert_eq!(decode_varint(&encoded), Some((value, encoded.len())), "value {value}");
