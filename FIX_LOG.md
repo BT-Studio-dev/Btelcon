@@ -209,6 +209,8 @@ Reported from a physical Android device: terrain and entities render black while
 
 37. **GitHub account storage warning (~0.5 GB): 494 build artifacts, 4.7 GB, cleaned up.** Every Android build uploads ~65 MB (three ABIs + symbols + emulator logs), and both the push and PR workflows run per commit, with GitHub's default 90-day artifact retention — two days of builds had already accumulated 494 artifacts totalling 4.7 GB, tripping the account's storage warning. Nothing had been auto-deleted and no run was restarted; the files were all still there. Cleanup via the API: deleted 486 old artifacts (4.6 GB freed), keeping only the latest push run's set (run `53324414010`, `0387a65`). Prevention: `retention-days: 7` on all four `upload-artifact` steps in `android.yml` (and the one in `win32.yml`; `vulkan.yml` already had it), so betas expire after a week instead of lingering 90 days. CI run history itself is untouched — only the downloadable artifact files were pruned.
 
+38. **One-off Windows 32-bit build for the owner (`win32.yml`).** `win32.yml` exists only on this branch (not on `main`), so GitHub's `workflow_dispatch` API 404s for it — dispatchable workflows must be registered from the default branch. Workaround used: temporarily add `arena/407d2322-btelcon` to the push trigger, push (run `53340778676`, SUCCESS), then revert the trigger in the next commit. Artifact `falcon-win32` (17.1 MB: `FalconLauncher.exe` + verification screenshot), 7-day retention (expires 2027-01-09). Once PR #1 merges to `main`, `win32.yml` is registered normally and manual dispatch works; until then this push-trigger trick is the way to build it from the branch.
+
 ## Re-checking this log later
 
 ```sh
