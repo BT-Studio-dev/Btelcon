@@ -177,7 +177,10 @@ impl<'a> Reader<'a> {
             4 => Nbt::Long(self.i64be()?),
             5 => Nbt::Float(self.f32be()?),
             6 => Nbt::Double(self.f64be()?),
-            7 => Nbt::Bytes(self.take(self.counted()?)?.to_vec()),
+            7 => {
+                let n = self.counted()?;
+                Nbt::Bytes(self.take(n)?.to_vec())
+            }
             8 => Nbt::Str(self.string()?),
             9 => {
                 let elem = self.u8()?;
