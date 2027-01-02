@@ -7,6 +7,8 @@
 
 use btelcon::render::{HeadlessRenderer, Renderer};
 use btelcon::version;
+use btelcon::world::anvil::RegionFile;
+use btelcon::world::lighting::compute_lighting;
 use btelcon::world::mesher::mesh_chunk;
 use btelcon::world::{registry, Chunk, MIN_Y};
 
