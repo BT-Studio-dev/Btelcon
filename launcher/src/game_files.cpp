@@ -296,6 +296,17 @@ Result<bool> GameFiles::install(const std::string& version, const ProgressFn& pr
     const bool extracted = readFile(marker, markerText) && stringOf(parseJson(markerText), "sha1") == info->clientSha1 && fs::exists(dir / "data" / "minecraft") &&
                            fs::exists(dir / "assets" / "minecraft");
     if (!extracted) {
+        // Name the failing part: a version that re-downloads its jar on every launch (seen on
+        // device for the 26.3 data folder) says which check failed only in the log.
+        const std::string why = markerText.empty() ? "marker missing"
+                              : stringOf(parseJson(markerText), "sha1") != info->clientSha1
+                                  ? "marker sha1 mismatch"
+                                  : "marker ok";
+        logLine("install " + version + ": jar not extracted (" + why + ", data " +
+                (fs::exists(dir / "data" / "minecraft") ? "present" : "missing") + ", assets " +
+                (fs::exists(dir / "assets" / "minecraft") ? "present" : "missing") + ") in " + narrow(dir.wstring()));
+    }
+    if (!extracted) {
         const fs::path jar = dir / "client.jar";
         if (sha1FileHex(jar) != info->clientSha1) {
             const HttpResponse r = http_.download(

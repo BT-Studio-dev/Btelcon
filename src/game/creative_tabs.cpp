@@ -108,6 +108,12 @@ std::optional<ItemStack> parseStackText(const std::string& text, const ItemRegis
     // model's water-blue default and dyed leather loses its dye.
     stack.potion = potionOfStack(stack);
     if (!stack.potion.isEmpty()) stack.tintColor = stack.potion.color;
+    if (stack.tintColor < 0 && items.item(*item).name == "tipped_arrow") {
+        // A tipped arrow's liquid is its potion_contents too, but potionOfStack only reads bottles:
+        // without this every tipped arrow in the tab renders with the plain arrow's tint.
+        stack.potion = makePotionContents(potionFromComponents(stack.components));
+        if (!stack.potion.isEmpty()) stack.tintColor = stack.potion.color;
+    }
     if (const int dyed = dye::dyedColor(stack.components); dyed >= 0) stack.tintColor = dyed;
     if (const std::size_t at = stack.components.find("minecraft:custom_color"); at != std::string::npos) {
         if (const std::size_t colon = stack.components.find(':', at + 22); colon != std::string::npos) {
