@@ -1,5 +1,8 @@
 #include "falcon/game/creative_tabs.hpp"
 
+#include "falcon/world/dye.hpp"
+#include "falcon/world/potions.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -99,6 +102,26 @@ std::optional<ItemStack> parseStackText(const std::string& text, const ItemRegis
     if (!c.empty()) count = std::atoi(c.c_str());
     ItemStack stack(*item, count);
     stack.components = topLevelValue(text, "components");
+    // The colour an icon is tinted with comes from the stack itself (a potion's liquid, a dyed
+    // colour, custom_color). Every other stack path (saves, loot, recipes) sets it from the
+    // components; the creative inventory must too, or every potion in its tab renders with the
+    // model's water-blue default and dyed leather loses its dye.
+    stack.potion = potionOfStack(stack);
+    if (!stack.potion.isEmpty()) stack.tintColor = stack.potion.color;
+    if (const int dyed = dye::dyedColor(stack.components); dyed >= 0) stack.tintColor = dyed;
+    if (const std::size_t at = stack.components.find("minecraft:custom_color"); at != std::string::npos) {
+        if (const std::size_t colon = stack.components.find(':', at + 22); colon != std::string::npos) {
+            std::size_t start = colon + 1;
+            while (start < stack.components.size() && (stack.components[start] == ' ' || stack.components[start] == '\t')) ++start;
+            std::size_t end = start;
+            while (end < stack.components.size() && ((stack.components[end] >= '0' && stack.components[end] <= '9') || stack.components[end] == '-')) ++end;
+            if (end > start) {
+                try {
+                    stack.tintColor = std::stoi(stack.components.substr(start, end - start)) & 0xFFFFFF;
+                } catch (...) {}
+            }
+        }
+    }
     return stack;
 }
 

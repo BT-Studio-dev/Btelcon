@@ -128,9 +128,12 @@ void TitleScreen::render(GuiGraphics& graphics, int mouseX, int mouseY, const Fr
     renderLogo(graphics, alpha);
     if (options_.splash && !services_.options.hideSplashTexts) renderSplash(graphics, alpha, time.millis);
 
-    graphics.text(services_.offline ? "Offline profile - offline-mode servers; Microsoft account features disabled" : options_.versionText,
-                  2.0f, static_cast<float>(height_ - 10), argbWhite(alpha));
-    graphics.text(footerText_, static_cast<float>(footerX_), static_cast<float>(footerY_), argbWhite(alpha));
+    const std::string versionLine = services_.offline ? "Offline profile - offline-mode servers; Microsoft account features disabled" : options_.versionText;
+    graphics.text(versionLine, 2.0f, static_cast<float>(height_ - 10), argbWhite(alpha));
+    // On a narrow screen the long offline line and the right-aligned footer share the bottom line and
+    // print through each other: lift the footer one line when the two would collide.
+    const bool collides = static_cast<float>(footerX_) < 2.0f + static_cast<float>(graphics.textWidth(versionLine)) + 6.0f;
+    graphics.text(footerText_, static_cast<float>(footerX_), static_cast<float>(footerY_) - (collides ? 10.0f : 0.0f), argbWhite(alpha));
 }
 
 void TitleScreen::renderLogo(GuiGraphics& graphics, float alpha) {
