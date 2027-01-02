@@ -37,6 +37,20 @@ constexpr std::array<Look, TouchControls::kCount> kLooks{{
     {"view", "F5", "key.togglePerspective", {0.14f, 0.08f, 26}},
     {"drop", "Drop", "key.drop", {0.86f, 0.09f, 26}},
     {"zoom", "Zoom", "key.zoom", {0.91f, 0.34f, 32, true}},  // (hidden until HUD Settings unhides it: Falcon Extras' zoom, held while touched)
+    // The keys that had no button at all, likewise hidden until unhidden in HUD Settings: sprint and the player
+    // list are held while touched; the command key ("/") and the hotbar numbers are one press each.
+    {"sprint", "Sprint", "key.sprint", {0.13f, 0.50f, 32, true}},
+    {"playerlist", "Tab", "key.playerlist", {0.24f, 0.08f, 26, true}},
+    {"command", "/", "key.command", {0.34f, 0.08f, 26, true}},
+    {"hotbar1", "1", "key.hotbar.1", {0.32f, 0.86f, 24, true}},
+    {"hotbar2", "2", "key.hotbar.2", {0.365f, 0.86f, 24, true}},
+    {"hotbar3", "3", "key.hotbar.3", {0.41f, 0.86f, 24, true}},
+    {"hotbar4", "4", "key.hotbar.4", {0.455f, 0.86f, 24, true}},
+    {"hotbar5", "5", "key.hotbar.5", {0.50f, 0.86f, 24, true}},
+    {"hotbar6", "6", "key.hotbar.6", {0.545f, 0.86f, 24, true}},
+    {"hotbar7", "7", "key.hotbar.7", {0.59f, 0.86f, 24, true}},
+    {"hotbar8", "8", "key.hotbar.8", {0.635f, 0.86f, 24, true}},
+    {"hotbar9", "9", "key.hotbar.9", {0.68f, 0.86f, 24, true}},
 }};
 
 unsigned scaleAlpha(unsigned argb, float alpha) {
@@ -261,7 +275,8 @@ void TouchControls::down(int id, double x, double y, int guiWidth, int guiHeight
     if (finger.control == kSneak) {  // stays down until touched again: two thumbs are busy enough
         sneaking_ = !sneaking_;
         hold("key.sneak", sneaking_);
-    } else if (finger.control == kInventory || finger.control == kChat || (finger.control >= kDebug && finger.control != kZoom)) {  // one press each (the zoom is held instead)
+    } else if (finger.control == kInventory || finger.control == kChat || finger.control == kDebug || finger.control == kView || finger.control == kDrop ||
+               finger.control == kCommand || (finger.control >= kHotbar1 && finger.control <= kHotbar9)) {  // one press each (zoom, sprint and player list are held instead)
         tap(kLooks[static_cast<std::size_t>(finger.control)].action);
         return;
     } else if (finger.control >= 0) {
@@ -295,7 +310,7 @@ void TouchControls::up(int id) {
         if (finger.left) hold("key.left", false);
         if (finger.right) hold("key.right", false);
         if (finger.sprint) hold("key.sprint", false);
-    } else if (finger.control == kJump || finger.control == kAttack || finger.control == kUse || finger.control == kZoom) {
+    } else if (finger.control == kJump || finger.control == kAttack || finger.control == kUse || finger.control == kZoom || finger.control == kSprint || finger.control == kPlayerList) {
         hold(kLooks[static_cast<std::size_t>(finger.control)].action, false);
     }
 }
