@@ -975,12 +975,14 @@ void App::setupJob() {
 
     setStep("folders", "active");
     pause();
+    logLine("setup step 'folders'");
     std::error_code ec;
     for (const char* sub : {"client", "game", "logs", "webview"}) fs::create_directories(dataRoot() / sub, ec);
     if (ec) return failStep("folders", {"disk", "Cannot create " + narrow(dataRoot().wstring()) + ": " + ec.message()});
     setStep("folders", "done", narrow(dataRoot().wstring()));
 
     setStep("client", "active");
+    logLine("setup step 'client'");
     if (!hooks_.startGame) {  // (a game that is part of the app is already installed)
         const auto exe = installBundledClient(dataRoot(), client_);
         if (!exe) return failStep("client", exe.error);
@@ -990,16 +992,19 @@ void App::setupJob() {
 
     setStep("shortcut", "active");
     pause();
+    logLine("setup step 'shortcut'");
     // (A launcher started with its own data folder, as the tests and development do, leaves the Start menu alone.)
     setStep("shortcut", std::getenv("FALCON_LAUNCHER_HOME") == nullptr && createStartMenuShortcut() ? "done" : "skipped");
 
     setStep("finish", "active");
+    logLine("setup step 'finish'");
     json config = loadConfig();
     config["setupVersion"] = kSetupVersion;
     saveConfig(config);
     pause();
     setStep("finish", "done");
 
+    logLine("setup complete");
     if (loadConfig().value("signInSuppressed", false) || !restoreOfflineAccount()) silentSignInJob();  // and straight on to the saved account
 }
 

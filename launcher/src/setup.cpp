@@ -134,7 +134,8 @@ Result<fs::path> installBundledClient(const fs::path& dataRoot, const Blob& clie
     logLine("installed bundled client " + identity.substr(0, kClientIdLength) + " at " + narrow(exe.wstring()) + ".");
     // An older launcher's client is not needed any more (only the folders of earlier builds: nothing else in here is touched).
     for (const auto& entry : fs::directory_iterator(dataRoot / "client", ec)) {
-        if (entry.is_directory() && entry.path() != folder && isClientFolderName(narrow(entry.path().filename().wstring()))) fs::remove_all(entry.path(), ec);
+        std::error_code entryEc;
+        if (entry.is_directory(entryEc) && !entryEc && entry.path() != folder && isClientFolderName(narrow(entry.path().filename().wstring()))) fs::remove_all(entry.path(), ec);
     }
     return R::success(exe);
 }
