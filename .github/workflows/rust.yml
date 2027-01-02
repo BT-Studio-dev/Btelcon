@@ -24,17 +24,26 @@ jobs:
       # ::error:: reporters: raw step logs are hard to fetch from some environments, annotations are not.
       - name: Test
         run: |
+          set -o pipefail
           if ! cargo test 2>&1 | tee test.log; then
-            echo "::error::cargo test failed (exit $?) — tail of its output:"
+            echo "::error::cargo test failed — tail of its output:"
             tail -40 test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
       - name: Build the demo binary
         run: |
+          set -o pipefail
           if ! cargo build --release 2>&1 | tee build.log; then
             echo "::error::cargo build failed — tail of its output:"
             tail -40 build.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
       - name: Smoke-run it
-        run: ./target/release/btelcon --version
+        run: |
+          if ! ./target/release/btelcon --version 2>&1 | tee smoke.log; then
+            echo "::error::smoke run failed — contents of target/release/:"
+            ls -la target/release/ 2>&1 | while IFS= read -r line; do echo "::error::$line"; done
+            echo "::error::smoke output:"
+            cat smoke.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
