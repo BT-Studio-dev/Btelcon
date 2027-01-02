@@ -38,4 +38,8 @@ struct LevelInfo {
 // Reads <worldDir>/level.dat; nullopt if it is missing or damaged.
 [[nodiscard]] std::optional<LevelInfo> readLevelInfo(const std::filesystem::path& worldDir);
 
+// Rewrites <worldDir>/level.dat with a new allowCommands flag (the in-game World Options toggle),
+// keeping everything else in the file as it was read. False when the file cannot be read or written.
+[[nodiscard]] bool writeAllowCommands(const std::filesystem::path& worldDir, bool allowCommands);
+
 }  // namespace falcon

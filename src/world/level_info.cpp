@@ -81,4 +81,23 @@ std::optional<LevelInfo> readLevelInfo(const std::filesystem::path& worldDir) {
     return info;
 }
 
+bool writeAllowCommands(const std::filesystem::path& worldDir, bool allowCommands) {
+    const std::filesystem::path file = worldDir / "level.dat";
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto root = parseNbt(bytes);
+    if (!root) return false;
+    const NbtTag* data = root->get("Data");
+    if (data == nullptr || data->type != NbtTag::Type::Compound) return false;
+    NbtTag updated = *data;  // (get() is const: copy the compound, set the flag, put it back)
+    updated.put("allowCommands", NbtTag::ofBool(allowCommands));
+    root->put("Data", std::move(updated));
+    const std::vector<unsigned char> out = gzipStored(serializeNbt(*root));
+    std::ofstream os(file, std::ios::binary | std::ios::trunc);
+    if (!os) return false;
+    os.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    return static_cast<bool>(os);
+}
+
 }  // namespace falcon

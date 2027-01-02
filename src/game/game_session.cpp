@@ -1745,6 +1745,14 @@ void GameSession::requestGameType(int gameType) {
     setGameType(gameType);
 }
 
+void GameSession::setAllowCommands(bool on) {
+    info_.allowCommands = on;
+    // level.dat is otherwise written only when the world is made, so the World Options toggle must
+    // write the flag itself or it would silently revert (and every command would go "unknown"
+    // again) on the next visit. savePath_ sits in the world folder (falcon_save.dat).
+    if (!savePath_.empty()) writeAllowCommands(savePath_.parent_path(), on);
+}
+
 // The server's change of game mode as the player sees it: what a mode gives (infinite materials and flight in creative, flight and
 // no clipping in spectator), what it takes (a survival or adventure player stops flying) and what it forbids (building).
 void GameSession::setGameType(int gameType) {

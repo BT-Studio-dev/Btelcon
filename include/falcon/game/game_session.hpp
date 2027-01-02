@@ -338,7 +338,7 @@ public:
     [[nodiscard]] int difficulty() const { return difficulty_; }  // 0 peaceful .. 3 hard
     void setDifficulty(int level) { difficulty_ = level < 0 ? 0 : level > 3 ? 3 : level; }
     [[nodiscard]] bool allowCommands() const { return info_.allowCommands; }
-    void setAllowCommands(bool on) { info_.allowCommands = on; }
+    void setAllowCommands(bool on);  // live at once, and written to level.dat so it is still on next visit
     [[nodiscard]] std::string gameRuleValue(const std::string& rule) const;     // what /gamerule says: the value set, or the default
     void setGameRule(const std::string& rule, const std::string& value);        // /gamerule without the chat line
     [[nodiscard]] static const std::map<std::string, std::string>& knownGameRules();  // every game rule with the value a new world has
