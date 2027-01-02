@@ -378,8 +378,10 @@ Result<bool> GameFiles::install(const std::string& version, const ProgressFn& pr
                 std::uint64_t counted = 0;
                 const HttpResponse r = http_.download(assetObjectUrl(o.hash), out,
                                                       [&](std::uint64_t done, std::uint64_t) {
-                                                          doneBytes += done - counted;
-                                                          counted = done;
+                                                          if (done > counted) {  // (a resumed download that restarted at 0 must not count backwards)
+                                                              doneBytes += done - counted;
+                                                              counted = done;
+                                                          }
                                                           throttle.report({"assets", "Downloading sounds and languages", doneBytes.load(), totalBytes});
                                                       },
                                                       &cancel);

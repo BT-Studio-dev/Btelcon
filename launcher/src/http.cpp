@@ -8,8 +8,10 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 
 namespace launcher {
@@ -68,6 +70,24 @@ public:
 
     HttpResponse download(const std::string& url, const fs::path& to, const std::function<void(std::uint64_t, std::uint64_t)>& progress,
                           const std::atomic<bool>* cancel) override {
+        // A broken connection part-way (status 0) is worth a few more tries before the caller sees
+        // it; an HTTP answer, success or error page, is final and never retried.
+        HttpResponse out;
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (cancel != nullptr && cancel->load()) {
+                out.status = 0;
+                out.error = "cancelled";
+                return out;
+            }
+            out = downloadOnce(url, to, progress, cancel);
+            if (out.status != 0 || (cancel != nullptr && cancel->load())) return out;
+            std::this_thread::sleep_for(std::chrono::milliseconds(600 * (attempt + 1)));
+        }
+        return out;
+    }
+
+    HttpResponse downloadOnce(const std::string& url, const fs::path& to, const std::function<void(std::uint64_t, std::uint64_t)>& progress,
+                              const std::atomic<bool>* cancel) {
         HttpResponse out;
         Request r;
         if (!open(r, "GET", url, {}, {}, out.error)) return out;

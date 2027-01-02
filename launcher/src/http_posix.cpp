@@ -67,52 +67,106 @@ public:
         fs::create_directories(to.parent_path(), ec);
         fs::path part = to;
         part += ".part";
-        std::ofstream file(part, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            out.error = "cannot write " + part.string();
-            return out;
+        // A phone connection drops and stalls mid-file (the 40 MB client jar is the usual victim):
+        // keep what arrived in .part, ask for the rest with Range, and try again a few times before
+        // giving up. Callers hash-check the finished file, so a stale prefix can never pass as whole.
+        std::uint64_t done = 0;
+        if (fs::exists(part, ec)) {
+            done = fs::file_size(part, ec);
+            if (ec) done = 0;
         }
-        std::uint64_t total = 0, done = 0;
-        bool writeFailed = false;
-        falcon::HttpHead head;
-        const bool ok = perform(
-            "GET", url, {}, {}, head,
-            [&](const falcon::HttpHead& answer) {  // only an answer that is a success is written
-                if (answer.status < 200 || answer.status >= 300) return false;
-                total = std::strtoull(answer.header("Content-Length").c_str(), nullptr, 10);
-                return true;
-            },
-            [&](const char* data, std::size_t size) {
-                if (cancel != nullptr && cancel->load()) return false;
-                file.write(data, static_cast<std::streamsize>(size));
-                if (!file) {
-                    writeFailed = true;
-                    return false;
+        constexpr int kMaxAttempts = 5;
+        for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+            if (cancel != nullptr && cancel->load()) {
+                out.status = 0;
+                out.error = "cancelled";
+                return out;  // (the .part stays: a later attempt resumes it)
+            }
+            out.error.clear();
+            std::ofstream file(part, std::ios::binary | (done > 0 ? std::ios::app : std::ios::trunc));
+            if (!file) {
+                out.status = 0;
+                out.error = "cannot write " + part.string();
+                return out;
+            }
+            HttpHeaders headers;
+            if (done > 0) headers.emplace_back("Range", "bytes=" + std::to_string(done) + "-");
+            std::uint64_t total = 0;
+            bool writeFailed = false;
+            falcon::HttpHead head;
+            const bool ok = perform(
+                "GET", url, headers, {}, head,
+                [&](const falcon::HttpHead& answer) {  // only an answer that is a success is written
+                    if (answer.status < 200 || answer.status >= 300) return false;
+                    if (answer.status == 206) {  // the rest of the file, appended below
+                        total = done + std::strtoull(answer.header("Content-Length").c_str(), nullptr, 10);
+                        return true;
+                    }
+                    if (done > 0) {  // Range ignored: the answer is the whole file, start over
+                        file.close();
+                        fs::resize_file(part, 0, ec);
+                        file.clear();
+                        file.open(part, std::ios::binary | std::ios::trunc);
+                        if (ec || !file) {
+                            writeFailed = true;
+                            return false;
+                        }
+                        done = 0;
+                    }
+                    total = std::strtoull(answer.header("Content-Length").c_str(), nullptr, 10);
+                    return true;
+                },
+                [&](const char* data, std::size_t size) {
+                    if (cancel != nullptr && cancel->load()) return false;
+                    file.write(data, static_cast<std::streamsize>(size));
+                    if (!file) {
+                        writeFailed = true;
+                        return false;
+                    }
+                    done += size;
+                    if (progress) progress(done, total);
+                    return true;
+                },
+                out.error);
+            const bool userCancelled = cancel != nullptr && cancel->load();
+            file.close();
+            if (ok && !writeFailed) {
+                out.status = head.status;
+                if (out.ok()) {
+                    fs::remove(to, ec);
+                    fs::rename(part, to, ec);
+                    if (ec) {
+                        out.status = 0;
+                        out.error = "cannot move the finished download into place";
+                    }
+                    return out;
                 }
-                done += size;
-                if (progress) progress(done, total);
-                return true;
-            },
-            out.error);
-        file.close();
-        if (!ok || writeFailed) {
-            fs::remove(part, ec);
+                if (head.status == 416 && done > 0 && attempt + 1 < kMaxAttempts) {  // our kept prefix is longer than the file now is
+                    fs::remove(part, ec);
+                    done = 0;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(600 * (attempt + 1)));
+                    continue;
+                }
+                fs::remove(part, ec);  // (an error answer: nothing of it was written)
+                return out;
+            }
             out.status = 0;
-            if (writeFailed) out.error = "cannot write the file";
-            else if (out.error.empty()) out.error = "the download failed";
-            return out;
+            if (writeFailed) {
+                fs::remove(part, ec);
+                out.error = "cannot write the file";
+                return out;  // (retrying cannot fix the disk)
+            }
+            if (userCancelled) {
+                out.error = "cancelled";
+                return out;  // (the .part stays: a later attempt resumes it)
+            }
+            if (attempt + 1 >= kMaxAttempts) {
+                if (out.error.empty()) out.error = "the download failed";
+                return out;  // (the .part stays: the next Try again resumes there)
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(600 * (attempt + 1)));
         }
-        out.status = head.status;
-        if (!out.ok()) {  // (an error answer: nothing was written)
-            fs::remove(part, ec);
-            return out;
-        }
-        fs::remove(to, ec);
-        fs::rename(part, to, ec);
-        if (ec) {
-            out.status = 0;
-            out.error = "cannot move the finished download into place";
-        }
+        if (out.error.empty()) out.error = "the download failed";
         return out;
     }
 
