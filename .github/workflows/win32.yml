@@ -5,7 +5,7 @@ name: Windows 32-bit
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/407d2322-btelcon]  # arena branch: temporary, for a one-off build (revert after)
     paths-ignore: ['website/**', 'docs/**', '**.md', '.github/workflows/discord.yml']
   workflow_dispatch:
 
