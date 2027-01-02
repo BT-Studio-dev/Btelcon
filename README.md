@@ -43,6 +43,8 @@ The default build is Release (optimised, stripped, about 2.4 MB); `debug` gives 
 
 Linux requirements, dependencies, build options, the code layout and contributing rules are in [docs/BUILDING.md](docs/BUILDING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
+A Rust reimplementation of the same client is growing in [rust/](rust/README.md) (`cargo test`, `cargo run`); the C++ engine above remains the shipping build until the port can replace it.
+
 ## Documentation
 
 * [docs/CLIENT.md](docs/CLIENT.md) — screens, options, resource packs, sound and music, the command line, startup, memory and known gaps

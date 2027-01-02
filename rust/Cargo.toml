@@ -1,0 +1,8 @@
+[package]
+name = "btelcon"
+version = "0.1.0"
+edition = "2021"
+description = "Btelcon: a Rust reimplementation of the Falcon Minecraft Java 26.4 client. Prototype skeleton alongside the shipping C++ engine (see README.md)."
+
+# No dependencies yet: standard library only, so the prototype builds offline anywhere.
+[dependencies]

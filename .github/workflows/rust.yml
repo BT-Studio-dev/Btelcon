@@ -1,0 +1,29 @@
+name: Rust prototype
+
+# The Rust reimplementation lives in rust/ and builds independently of the C++ engine.
+# Only changes under rust/ trigger this, so it never gates the Android/C++ builds.
+on:
+  push:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust.yml'
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test
+      - name: Build the demo binary
+        run: cargo build --release
+      - name: Smoke-run it
+        run: ./target/release/btelcon --version
