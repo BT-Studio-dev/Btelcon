@@ -187,6 +187,7 @@ jobs:
           name: btelcon-android-${{ matrix.abi }}-package-log
           path: ${{ runner.temp }}/android-package.log
           if-no-files-found: warn
+          retention-days: 7
 
       - name: Report APK packaging error
         if: failure()
@@ -250,12 +251,14 @@ jobs:
           name: btelcon-android-${{ matrix.abi }}
           path: Btelcon-*.apk
           if-no-files-found: error
+          retention-days: 7
 
       # The libraries as built, not stripped: what turns a crash report's "+0x..." offsets back into functions and lines.
       - uses: actions/upload-artifact@v4
         with:
           name: btelcon-android-${{ matrix.abi }}-symbols
           path: build/**/libfalcon_*.so
+          retention-days: 7
 
       # The app on an Android 10 emulator: it installs, the launcher comes up and its page is drawn. (The game needs an account that owns Minecraft, so it
       # is not started here.)
@@ -295,3 +298,4 @@ jobs:
         with:
           name: btelcon-android-emulator
           path: emulator/
+          retention-days: 7

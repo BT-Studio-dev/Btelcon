@@ -64,3 +64,4 @@ jobs:
           path: |
             dist-launcher/FalconLauncher.exe
             ${{ runner.temp }}/launcher.png
+          retention-days: 7
