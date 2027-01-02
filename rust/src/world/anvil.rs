@@ -379,6 +379,10 @@ mod tests {
     #[test]
     fn loads_zlib_compressed_chunk() {
         let region = RegionFile::from_bytes(region_with(CHUNK_ZLIB, 2));
+        let nbt_bytes = region.chunk_nbt(0, 0).unwrap().expect("chunk nbt present");
+        assert_eq!(nbt_bytes.len(), 6368);
+        let root = crate::nbt::parse_root(&nbt_bytes).unwrap();
+        assert_eq!(root.get("Status").and_then(Nbt::as_str), Some("minecraft:full"));
         let chunk = region.load_chunk(0, 0).unwrap().expect("chunk (0,0)");
         assert_demo_chunk(&chunk);
     }
