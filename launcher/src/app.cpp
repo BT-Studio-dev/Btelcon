@@ -286,7 +286,7 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
     const fs::path shownGameDir = files_.versionDir(options_.gameVersion);
 #endif
     state_ = json{{"phase", "boot"},
-                  {"app", {{"version", FALCON_LAUNCHER_VERSION}, {"mock", mock}, {"gameVersion", options_.gameVersion}, {"clientBundled", !client_.empty() || static_cast<bool>(hooks_.startGame)}, {"gameDir", narrow(shownGameDir.wstring())}, {"logsDir", narrow((dataRoot() / "logs").wstring())}, {"platform", kPlatform}}},
+                  {"app", {{"version", FALCON_LAUNCHER_VERSION}, {"mock", mock}, {"gameVersion", options_.gameVersion}, {"clientBundled", !client_.empty() || static_cast<bool>(hooks_.startGame)}, {"gameDir", narrow(shownGameDir.wstring())}, {"dataDir", narrow(dataRoot().wstring())}, {"logsDir", narrow((dataRoot() / "logs").wstring())}, {"platform", kPlatform}}},
                   {"setup", {{"steps", json::array()}, {"error", nullptr}}},
                   {"auth", {{"configured", auth_.configured() || mock}, {"status", "signedOut"}, {"message", ""}, {"error", nullptr}}},
                   {"account", nullptr},

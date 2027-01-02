@@ -88,6 +88,11 @@ export function SettingsPage({ state }: { state: LauncherState }) {
 
       <section className="card">
         <h2>Files</h2>
+        <Row title="Btelcon folder" description={state.app.dataDir}>
+          <button className="btn small" onClick={() => void call('openFolder', { which: 'data' })}>
+            <Folder size={14} /> Open
+          </button>
+        </Row>
         <Row title="Game files" description={state.app.gameDir}>
           <button className="btn small" onClick={() => void call('openFolder', { which: 'game' })}>
             <Folder size={14} /> Open

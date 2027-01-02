@@ -788,7 +788,8 @@ struct Views {
                                                       toggle("darkTheme", flag(values, "darkTheme"), "darkTheme")))));
         const auto open = [&](const std::string& id, const std::string& which) { return with(column("div.setting-control"), button(id, {Plain, Small}, kFolder, "Open", calling("openFolder", {{"which", which}}))); };
         const std::string gameStatus = str(at(state, "game"), "status") == "missing" ? "Not downloaded yet. " : "";
-        n->add(settingCard("Files", rows(settingRow(settingText("Game files", gameStatus + str(app, "gameDir")), open("openFiles", "game")),
+        n->add(settingCard("Files", rows(settingRow(settingText("Btelcon folder", str(app, "dataDir")), open("openData", "data")),
+                                         settingRow(settingText("Game files", gameStatus + str(app, "gameDir")), open("openFiles", "game")),
                                          settingRow(settingText("Client logs", str(app, "logsDir") + " \xe2\x80\x94 What the game did: latest.log while it runs, then a file named by the time it started."), open("openLogs", "logs")))));
         if (account.contains("name") && flag(account, "hasProfile")) {
             NodePtr who = row("div.setting-who", 12);

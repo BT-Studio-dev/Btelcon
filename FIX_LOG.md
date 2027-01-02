@@ -211,6 +211,8 @@ Reported from a physical Android device: terrain and entities render black while
 
 38. **One-off Windows 32-bit build for the owner (`win32.yml`).** `win32.yml` exists only on this branch (not on `main`), so GitHub's `workflow_dispatch` API 404s for it — dispatchable workflows must be registered from the default branch. Workaround used: temporarily add `arena/407d2322-btelcon` to the push trigger, push (run `53340778676`, SUCCESS), then revert the trigger in the next commit. Artifact `falcon-win32` (17.1 MB: `FalconLauncher.exe` + verification screenshot), 7-day retention (expires 2027-01-09). Once PR #1 merges to `main`, `win32.yml` is registered normally and manual dispatch works; until then this push-trigger trick is the way to build it from the branch.
 
+39. **Show the AppData folder in Settings (owner request, "keep AppData — just show me the folder").** On Windows the launcher keeps everything under `%LOCALAPPDATA%\Falcon` (AppData on C:), and Settings showed only the subfolders (`game\<version>`, `logs`) — the main folder itself was never named or openable in one click, which is what the owner (old PC, near-full C:, running the win32 build) asked for. Fix: `app.dataDir` added to the state JSON (`dataRoot()`), typed in `types.ts`, mocked in `devHost.ts`, and a "Btelcon folder" row (full path + Open button) added at the top of the Files card in both the React Settings page and the native UI (`views.cpp`). Open uses the existing `openFolder` bridge with `which: "data"`, whose default branch already resolves to `dataRoot()` — no location behaviour changes, and one-off win32 build included via the temporary trigger (item 38).
+
 ## Re-checking this log later
 
 ```sh
