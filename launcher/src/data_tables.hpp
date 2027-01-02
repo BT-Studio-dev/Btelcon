@@ -4,8 +4,9 @@
 // hash and puts it here); the launcher refuses a zip that does not match.
 //
 // This is still 26.3's set. 26.4's has to be exported from a 26.4 install first (tools/make_data_tables.ps1 -From <folder> -Version 26.4 -Tag <release>), which rewrites this file;
-// until then the launcher carries the version in the zip's name and GameFiles::installTables refuses to install a zip named for another version, so the 26.3 tables can never end up
-// being read as 26.4's (their block and item ids differ).
+// until then the launcher pairs this older set with the newer game knowingly (FIX_LOG 34): the tables install into
+// the game version's own folder beside its own data, and no second game version is downloaded at launch. When 26.4's
+// set is exported, this file is rewritten with its address and hash and the pairing ends.
 namespace launcher {
 
 inline constexpr const char* kDataTablesUrl = "https://github.com/itarqos5/Falcon/releases/download/v1.2.0/falcon-data-26.3.zip";

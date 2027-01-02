@@ -1304,27 +1304,13 @@ void App::launchJob() {
             return setGameError(installed.error);
         }
     }
-    // The client's own version may have no tables yet (26.4 has none), and then it reads an older version's data folder. A PC that has
-    // never run Btelcon New has no such folder, so it is fetched here: that version's game data and the tables, without its sounds.
-    if (const std::string older = files_.tablesVersion(); !usableGameData() && !older.empty()) {
-        const auto fetched = files_.install(older, [&](const InstallProgress& p) { setGameProgress("working", p); }, cancel_, true);
-        if (!fetched) {
-            if (fetched.error.code == "cancelled") {
-                mutate([&](json& s) {
-                    s["game"]["status"] = gameIdleStatus();
-                    s["game"]["error"] = nullptr;
-                });
-                return;
-            }
-            return setGameError(fetched.error);
-        }
-    }
+    // (No second version is fetched at launch any more: the data tables install with the game version itself, into
+    // its folder — see GameFiles::install. An old 26.3 folder, if one is still on disk, is simply unused.)
     if (cancel_.load()) return mutate([&](json& s) { s["game"]["status"] = gameIdleStatus(); });
 
     // 4. start it
     setGameProgress("working", {"start", "Starting Btelcon New", 0, 0});
-    // (Btelcon New's data tables were downloaded into the game folder with the game's files, which is where the client looks. While
-    // this version's tables have not been exported, an older version's complete data folder stands in beside its assets.)
+    // (Btelcon New's data tables were downloaded into the game version's folder with the game's files, which is where the client looks.)
     const std::optional<fs::path> exportedData = usableGameData();
     if (hooks_.startGame) {
         std::vector<std::string> arguments = {"--assets", narrow(files_.assetsDir(options_.gameVersion).wstring()), "--username", account.name, "--uuid", account.uuid};

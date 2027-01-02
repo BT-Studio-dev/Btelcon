@@ -24,6 +24,35 @@ constexpr const char* kManifestUrl = "https://launchermeta.mojang.com/mc/game/ve
 constexpr int kDownloadThreads = 8;
 constexpr int kAttempts = 3;
 
+// Dotted numeric versions ("26.3" < "26.4" < "26.10"): missing components read as 0.
+bool versionLess(const std::string& a, const std::string& b) {
+    const auto parts = [](const std::string& v) {
+        std::vector<long> out;
+        std::size_t at = 0;
+        while (at <= v.size()) {
+            const std::size_t dot = v.find('.', at);
+            const std::string piece = v.substr(at, dot == std::string::npos ? std::string::npos : dot - at);
+            long n = 0;
+            bool any = false;
+            for (char c : piece) {
+                if (c < '0' || c > '9') break;
+                n = n * 10 + (c - '0');
+                any = true;
+            }
+            out.push_back(any ? n : 0);
+            if (dot == std::string::npos) break;
+            at = dot + 1;
+        }
+        return out;
+    };
+    const std::vector<long> pa = parts(a), pb = parts(b);
+    for (std::size_t i = 0; i < std::max(pa.size(), pb.size()); ++i) {
+        const long x = i < pa.size() ? pa[i] : 0, y = i < pb.size() ? pb[i] : 0;
+        if (x != y) return x < y;
+    }
+    return false;
+}
+
 json parseJson(const std::string& text) { return json::parse(text, nullptr, /*allow_exceptions=*/false); }
 
 std::string stringOf(const json& j, const char* key) {
@@ -125,12 +154,17 @@ Result<bool> GameFiles::installTables(const std::string& version, const Progress
     fs::create_directories(dir, ec);
     if (ec) return R::fail("disk", "Cannot create " + narrow(dir.wstring()) + ".");
     if (tables_.url.rfind("https://", 0) != 0 || tables_.sha256.size() != 64) return R::fail("no_tables", "This launcher has no address for Btelcon New's data tables.");
-    // Every table is built from one game version's registries, and the versions' block and item ids differ, so the zip carries the version in its name (falcon-data-26.3.zip):
-    // a set the address does not name for this version would be read as if it were, so it is refused rather than installed.
+    // Every table is built from one game version's registries, and the versions' block and item ids differ, so the zip carries the version in its name (falcon-data-26.3.zip).
+    // Until tables are exported for the running version, the newest older set is paired with it knowingly (the
+    // owner's call, FIX_LOG 34): the tables go into this version's folder beside its own data. A set named for a
+    // NEWER version than the game is still refused: those ids cannot describe this version's files at all.
     if (!tablesNamedFor(version)) {
-        const std::size_t slash = tables_.url.find_last_of('/');
-        const std::string named = tables_.url.substr(slash == std::string::npos ? 0 : slash + 1);
-        return R::fail("no_tables", "This launcher carries " + named + ", which are not the data tables of Minecraft " + version + " (falcon-data-" + version + ".zip); they have to be exported from a " + version + " install first.");
+        const std::string named = tablesVersion();
+        if (named.empty() || !versionLess(named, version)) {
+            const std::size_t slash = tables_.url.find_last_of('/');
+            const std::string file = tables_.url.substr(slash == std::string::npos ? 0 : slash + 1);
+            return R::fail("no_tables", "This launcher carries " + file + ", which are not the data tables of Minecraft " + version + " (falcon-data-" + version + ".zip); they have to be exported from a " + version + " install first.");
+        }
     }
     const fs::path zipFile = dir / "data-tables.zip";
     if (sha256FileHex(zipFile) != tables_.sha256) {
@@ -260,9 +294,9 @@ bool GameFiles::isInstalled(const std::string& version) const {
     std::string text;
     if (!readFile(versionDir(version) / "installed.json", text)) return false;
     const json j = parseJson(text);
-    // (When this launcher's tables are named for another version than this one, its game files are complete without them: the
-    // launch pairs them with that other version's data folder, see App::launch.)
-    const bool tablesOk = !tablesNamedFor(version) || hasTables(version);
+    // (The data tables are part of a finished install: they live in this version's folder, paired from the newest
+    // older set when this version has none of its own yet, see installTables.)
+    const bool tablesOk = hasTables(version);
     return j.is_object() && stringOf(j, "id") == version && fs::exists(assetsDir(version) / "minecraft" / "sounds.json") && fs::exists(versionDir(version) / "data" / "minecraft") && tablesOk;
 }
 
@@ -423,10 +457,10 @@ Result<bool> GameFiles::install(const std::string& version, const ProgressFn& pr
     throttle.report({"assets", "Downloading sounds and languages", totalBytes, totalBytes}, true);
 
     // ---- Btelcon New's data tables ----
-    // (Only the version the launcher carries tables for gets them: a 26.4 install with 26.3 tables beside it would read 26.3
-    // block and item ids as 26.4's. Without the tables of this version its game files still finish, and the launch reads
-    // another installed version's complete data folder instead.)
-    if (!hasTables(version) && tablesNamedFor(version)) {
+    // (Installed into this version's own folder, beside its own data: the set named for this version, or the newest
+    // older set paired knowingly — see installTables. The game cannot run without them, so a failure here fails the
+    // install instead of finishing without them and borrowing another version's folder at launch.)
+    if (!hasTables(version)) {
         const auto tables = installTables(version, progress, cancel);
         if (!tables) return tables;
     }
