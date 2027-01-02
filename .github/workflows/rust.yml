@@ -26,10 +26,10 @@ jobs:
         run: |
           set -o pipefail
           if ! cargo test 2>&1 | tee test.log; then
-            echo "::error::cargo test failed — failing tests:"
-            grep -E "FAILED|panicked|^failures:$|^    [a-z_:]+::|test result:" test.log | head -15 | while IFS= read -r line; do echo "::error::$line"; done
+            echo "::error::cargo test failed — errors and failing tests:"
+            grep -E "^error(\[|:)|^ *--> |panicked at|FAILED|^failures:$|^    [a-z_:]+::|test result:|assertion" test.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done || true
             echo "::error::tail of its output:"
-            tail -40 test.log | while IFS= read -r line; do echo "::error::$line"; done
+            tail -20 test.log | while IFS= read -r line; do echo "::error::$line"; done || true
             exit 1
           fi
       - name: Build the demo binary
