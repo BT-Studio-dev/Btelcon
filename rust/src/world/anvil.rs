@@ -300,7 +300,6 @@ mod tests {
         out.extend_from_slice(&2i32.to_be_bytes());
 
         // Section Y=0.
-        let sec0_start = out.len();
         named(&mut out, 1, "Y");
         out.push(0);
         named(&mut out, 10, "block_states");

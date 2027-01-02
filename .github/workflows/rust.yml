@@ -26,20 +26,16 @@ jobs:
         run: |
           set -o pipefail
           if ! cargo test 2>&1 | tee test.log; then
-            echo "::error::cargo test failed — errors and failing tests:"
-            grep -E "^error(\[|:)|^ *--> |panicked at|FAILED|^failures:$|^    [a-z_:]+::|test result:|assertion" test.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done || true
-            echo "::error::tail of its output:"
-            tail -20 test.log | while IFS= read -r line; do echo "::error::$line"; done || true
+            echo "::error::cargo test failed — key lines (newest last):"
+            grep -A2 -E "^error(\[|:)|panicked at|FAILED|^failures:$|^    [a-z_:]+::|test result:" test.log | head -24 | while IFS= read -r line; do echo "::error::$line"; done || true
             exit 1
           fi
       - name: Build the demo binary
         run: |
           set -o pipefail
           if ! cargo build --release 2>&1 | tee build.log; then
-            echo "::error::cargo build failed — errors:"
-            grep -E "^error(\[|:)|^ *--> " build.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done || true
-            echo "::error::tail of its output:"
-            tail -20 build.log | while IFS= read -r line; do echo "::error::$line"; done || true
+            echo "::error::cargo build failed — key lines (newest last):"
+            grep -A2 -E "^error(\[|:)" build.log | head -24 | while IFS= read -r line; do echo "::error::$line"; done || true
             exit 1
           fi
       - name: Smoke-run it
