@@ -4,6 +4,9 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The visible game home on internal storage (<storage>/btelcon/games): needed on old Android for the shared folder, and all-files access on Android 11+ (asked once, in Settings). Without either, the app-private folder is used as before. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-feature android:glEsVersion="0x00030002" android:required="true" />
 
     <application android:label="Btelcon New" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"

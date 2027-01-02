@@ -13,9 +13,11 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ResultReceiver;
+import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -52,6 +54,7 @@ public final class LauncherActivity extends Activity {
     private static final int DOWNLOAD_NOTIFICATION = 41;
     private static final int NOTIFICATION_PERMISSION_REQUEST = 42;
     private static final int FOLDER_SELECTION_REQUEST = 43;
+    private static final int WRITE_PERMISSION_REQUEST = 44;
     static final int GAME_RUNNING = 1;
     static final int GAME_STOPPED = 2;
     static final String EXTRA_GAME_STATE_RECEIVER = "gameStateReceiver";
@@ -119,6 +122,7 @@ public final class LauncherActivity extends Activity {
             }, "FalconHost");
             root.addView(page);
             page.loadDataWithBaseURL("https://falcon.invalid/", launcherPage(), "text/html", "utf-8", null);
+            maybeAskForFilesAccess();
         } catch (IOException e) {
             throw new IllegalStateException("the app's own files are missing", e);
         }
@@ -467,12 +471,69 @@ public final class LauncherActivity extends Activity {
         return selected;
     }
 
+    /**
+     * Once, ask for the access the visible game home needs (all-files access on Android 11+, the
+     * storage permission before). Denying or skipping keeps the app-private game folder; the shared
+     * one is picked up from the next launch, which is when dataDirectory reads it again.
+     */
+    private void maybeAskForFilesAccess() {
+        if (getPreferences(MODE_PRIVATE).getBoolean("askedAllFiles", false)) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (Environment.isExternalStorageManager()) return;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("askedAllFiles", true).apply();
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            } catch (ActivityNotFoundException e) {
+                Log.w("Falcon", "The all-files-access settings screen could not be opened", e);
+            }
+        } else if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("askedAllFiles", true).apply();
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, WRITE_PERMISSION_REQUEST);
+        }
+    }
+
+    /**
+     * The game's visible home on internal storage: the folder "btelcon/games" at the root of shared
+     * storage, where saves, options and packs can be browsed and managed like any other files. Null
+     * when the app may not write there (no all-files access), in which case the app-private folder
+     * selected before is kept.
+     */
+    private static File sharedGamesDirectory(Activity activity) {
+        boolean allowed;
+        if (Build.VERSION.SDK_INT >= 30) {
+            allowed = Environment.isExternalStorageManager();
+        } else {
+            allowed = activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+        }
+        if (!allowed) return null;
+        File home = new File(Environment.getExternalStorageDirectory(), "btelcon/games");
+        if (!home.isDirectory() && !home.mkdirs() && !home.isDirectory()) return null;
+        return home.canWrite() ? home : null;
+    }
+
+    private static boolean isFreshFolder(File folder) {
+        if (!folder.exists()) return true;
+        String[] children = folder.list();
+        return children == null || children.length == 0;
+    }
+
     /** Select the client's options/saves folder. This is separate from the versioned download folder. */
     private static void gameDirectory(Activity activity, File data) {
         File files = activity.getFilesDir();
-        File target = new File(data, "game");
+        File appPrivate = new File(data, "game");
         File legacy = new File(files, LEGACY_GAME_DIR);
+        File shared = sharedGamesDirectory(activity);
+        File target = shared != null ? shared : appPrivate;
         File selected = target;
+        // The first time the visible shared home is offered, move the app-private game folder into
+        // it (worlds, options and packs follow; migrateFolder keeps the old folder aside as a
+        // backup). A shared folder that already has content is left exactly as it is.
+        if (shared != null && !shared.getAbsoluteFile().equals(appPrivate.getAbsoluteFile())
+                && isFreshFolder(shared) && appPrivate.isDirectory() && !migrateFolder(appPrivate, shared, files)) {
+            Log.w("Falcon", "The game folder could not be moved to the shared folder; the app-private one was kept");
+            selected = appPrivate;
+        }
         if (legacy.exists() && !legacy.isDirectory()) {
             Log.w("Falcon", "The legacy game path is not a folder; it was left untouched");
         } else if (legacy.exists() && !legacy.getAbsoluteFile().equals(target.getAbsoluteFile()) && !migrateFolder(legacy, target, files)) {
@@ -481,7 +542,7 @@ public final class LauncherActivity extends Activity {
         }
         if (!selected.isDirectory() && !selected.mkdirs() && !selected.isDirectory()) {
             if (legacy.isDirectory()) selected = legacy;
-            else Log.w("Falcon", "The app-private game folder could not be created");
+            else Log.w("Falcon", "The game folder could not be created");
         }
         try {
             Os.setenv(GAME_DIR_ENV, selected.getAbsolutePath(), true);
