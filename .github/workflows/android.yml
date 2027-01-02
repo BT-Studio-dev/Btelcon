@@ -1,0 +1,301 @@
+# Builds the Btelcon New Android app (Android 8.0/API 26 and later, OpenGL ES 3.2): the game and the launcher as two libraries, and the APK around them (android/).
+# The arm64-v8a and armeabi-v7a APKs are for phones; the x86_64 one is started on an emulator here, to see that the app comes up.
+name: Btelcon Android
+
+on:
+  push:
+    branches: [main, arena/407d2322-btelcon]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, openssl: android-arm64 }
+          # A 32-bit ARM phone cannot install an arm64-v8a-only APK. OpenSSL's android-arm target is the 32-bit counterpart.
+          - { abi: armeabi-v7a, openssl: android-arm }
+          - { abi: x86_64, openssl: android-x86_64 }
+    name: Btelcon APK (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANDROID_ABI: ${{ matrix.abi }}
+      OPENSSL_VERSION: 3.5.4
+      OPENSSL_SHA256: 967311f84955316969bdb1d8d4b983718ef42338639c621ec4c34fddef355e99
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          echo "ANDROID_NDK_ROOT=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}" >> "$GITHUB_ENV"
+
+      # The NDK has no TLS or cryptography of its own for native code: OpenSSL is built for the phone, as the Linux build uses it.
+      - uses: actions/cache@v4
+        id: openssl
+        with:
+          path: openssl-android
+          key: openssl-${{ env.OPENSSL_VERSION }}-${{ matrix.abi }}-api26
+
+      - name: Build OpenSSL
+        if: steps.openssl.outputs.cache-hit != 'true'
+        run: |
+          curl -sSLfo openssl.tar.gz "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz"
+          echo "$OPENSSL_SHA256  openssl.tar.gz" | sha256sum -c
+          tar xzf openssl.tar.gz
+          cd "openssl-$OPENSSL_VERSION"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          ./Configure ${{ matrix.openssl }} -D__ANDROID_API__=26 no-shared no-tests no-apps --prefix="$GITHUB_WORKSPACE/openssl-android" --libdir=lib
+          make -j4 build_libs > ../openssl.log || { tail -50 ../openssl.log; exit 1; }
+          make install_dev > /dev/null
+
+      - name: Build the launcher's page
+        working-directory: launcher/ui
+        run: |
+          npm ci --no-audit --no-fund --loglevel=error
+          npm run build --silent -- --outDir "$GITHUB_WORKSPACE/ui-dist" --emptyOutDir --target chrome74  # (a phone's web view can be years old)
+
+      - name: Check the responsive launcher page
+        run: |
+          grep -F 'width=device-width' ui-dist/index.html
+          grep -F 'initial-scale=1.0' ui-dist/index.html
+          if grep -F 'width=1000' ui-dist/index.html; then
+            echo "The packaged launcher still has a fixed desktop viewport" >&2
+            exit 1
+          fi
+
+      - name: Configure
+        run: |
+          g++ -std=c++20 -O1 tools/make_blob.cpp -o "$RUNNER_TEMP/make_blob"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \
+            -DFALCON_BUILD_LAUNCHER=ON -DFALCON_HOST_MAKE_BLOB="$RUNNER_TEMP/make_blob" \
+            -DOPENSSL_ROOT_DIR="$PWD/openssl-android" -DOPENSSL_INCLUDE_DIR="$PWD/openssl-android/include" \
+            -DOPENSSL_CRYPTO_LIBRARY="$PWD/openssl-android/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$PWD/openssl-android/lib/libssl.a"
+
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build --target falcon_client falcon_launcher -j 4 -- -k 0 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+
+      # The compiler's own words, as annotations: the raw step log is the only other place they exist.
+      - name: Report build errors
+        if: failure()
+        run: |
+          python3 - "$RUNNER_TEMP/android-build.log" <<'PY'
+          from pathlib import Path
+          import sys
+          lines = []
+          for name in sys.argv[1:]:
+              p = Path(name)
+              if p.exists():
+                  lines += [l for l in p.read_text(errors="replace").splitlines() if "error:" in l or "undefined reference" in l]
+          for line in lines[:40]:
+              print("::error title=Build failed::" + line.strip().replace("%", "%25")[:300])
+          if not lines:
+              print("::error title=Build failed::no compiler error lines found in the build log")
+          PY
+
+      - name: Build the HTTPS check
+        if: matrix.abi == 'x86_64'
+        run: cmake --build build --target falcon_tls_probe -j 4
+
+      # Beta update signing without repository secrets: the first build on a branch generates one
+      # beta key and actions/cache keeps it for later builds on that branch, so beta APKs share a
+      # signature and install over each other (a new throwaway key per build would force a wipe).
+      # Repository secrets, when set, always take precedence and are never written to the cache.
+      # Note: actions/cache is not a secret store; this key only signs downloadable beta builds.
+      - uses: actions/cache@v4
+        with:
+          path: .btelcon-signing
+          key: btelcon-beta-signing-key-v1
+
+      # A phone keeps private app data across an update only when every APK has the same signature.
+      - name: Package the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set +e
+          (
+            set -e
+            apk_suffix=
+            if [ -n "$KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+              echo "Signing: repository secret key."
+              export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
+              printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+              chmod 600 "$ANDROID_KEYSTORE"
+              unset ANDROID_ALLOW_THROWAWAY_KEY
+            elif [ -f .btelcon-signing/key.p12 ] && [ -f .btelcon-signing/password.txt ]; then
+              echo "Signing: saved beta key restored from the Actions cache."
+              export ANDROID_KEYSTORE="$PWD/.btelcon-signing/key.p12"
+              export ANDROID_KEYSTORE_PASSWORD="$(cat .btelcon-signing/password.txt)"
+              unset ANDROID_ALLOW_THROWAWAY_KEY
+            elif [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              # First beta build on this branch: create the beta key once. The cache step above
+              # saves .btelcon-signing after this job, and later builds restore and reuse it.
+              echo "Signing: no saved beta key yet; generating one for the Actions cache (first beta build only)."
+              mkdir -p .btelcon-signing
+              beta_pw=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+              printf '%s' "$beta_pw" > .btelcon-signing/password.txt
+              export ANDROID_KEYSTORE="$PWD/.btelcon-signing/key.p12"
+              export ANDROID_KEYSTORE_PASSWORD="$beta_pw"
+              keytool -genkeypair -keystore "$ANDROID_KEYSTORE" -storetype PKCS12 -storepass "$beta_pw" -keypass "$beta_pw" \
+                -alias falcon -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Btelcon beta"
+              chmod 600 .btelcon-signing/key.p12 .btelcon-signing/password.txt
+              unset ANDROID_ALLOW_THROWAWAY_KEY
+            else
+              echo "Signing secrets are unavailable; using a disposable key for a pull-request test APK only." >&2
+              unset ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD
+              export ANDROID_ALLOW_THROWAWAY_KEY=1
+              apk_suffix=-pr-test
+            fi
+            version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+            # Stamp the commit into the version name (and the APK file name) so every build is
+            # recognisable on the phone: Android Settings shows e.g. 1.5.2+68b91e1 for this commit.
+            version="${version}+$(git rev-parse --short=7 HEAD)"
+            if [ -z "$version" ]; then
+              echo "Could not read the Android version from CMakeLists.txt." >&2
+              exit 1
+            fi
+            echo "APK_SUFFIX=$apk_suffix" >> "$GITHUB_ENV"
+            bash android/build_apk.sh build ui-dist/index.html "Btelcon-$version-$ANDROID_ABI$apk_suffix.apk" "$version" "$GITHUB_RUN_NUMBER"
+          ) 2>&1 | tee "$RUNNER_TEMP/android-package.log"
+          status=${PIPESTATUS[0]}
+          exit "$status"
+
+      - name: Upload APK packaging log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: btelcon-android-${{ matrix.abi }}-package-log
+          path: ${{ runner.temp }}/android-package.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Report APK packaging error
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/android-package.log" ]; then
+            python3 - "$RUNNER_TEMP/android-package.log" <<'PY'
+          from pathlib import Path
+          import sys
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()[-40:]
+          message = "\n".join(lines).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=APK packaging failed::" + message)
+          PY
+          fi
+
+      - name: Verify APK ABI and Android 8.0 minimum
+        run: |
+          set +e
+          (
+            set -e
+            set -x
+            apk=$(find . -maxdepth 1 -type f -name 'Btelcon-*.apk' -print -quit)
+            [ -n "$apk" ]
+            tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+            "$tools/aapt2" dump badging "$apk" > apk-badging.txt
+            wc -c apk-badging.txt
+            cat apk-badging.txt
+            # Keep the existing application ID: changing it would make a new app and separate its data.
+            grep -F "package: name='xyz.literaluu.falcon'" apk-badging.txt
+            grep -F "application-label:'Btelcon New'" apk-badging.txt
+            # Build-tools 37 calls the minimum-SDK field minSdkVersion; older releases call it sdkVersion.
+            grep -Ei "(minSdkVersion|sdkVersion):'26'" apk-badging.txt
+            grep -Ei "targetSdkVersion:'34'" apk-badging.txt
+            unzip -l "$apk" > apk-contents.txt
+            # The packaging script disables PNG crunching, so this also checks the actual artifact.
+            # aapt2 can add a version qualifier to the drawable directory.
+            icon_path=$(unzip -Z1 "$apk" | grep -E '^res/drawable-nodpi[^/]*/icon\.png$' | head -1)
+            [ -n "$icon_path" ]
+            unzip -p "$apk" "$icon_path" > "$RUNNER_TEMP/apk-icon.png"
+            cmp launcher/assets/btelcon_icon.png "$RUNNER_TEMP/apk-icon.png"
+            grep -F "lib/$ANDROID_ABI/libfalcon_game.so" apk-contents.txt
+            grep -F "lib/$ANDROID_ABI/libfalcon_launcher.so" apk-contents.txt
+          ) 2>&1 | tee "$RUNNER_TEMP/android-verify.log"
+          status=${PIPESTATUS[0]}
+          exit "$status"
+
+      - name: Report APK verification error
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/android-verify.log" ]; then
+            python3 - "$RUNNER_TEMP/android-verify.log" <<'PY'
+          from pathlib import Path
+          import sys
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()[-40:]
+          message = "\n".join(lines).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=APK verification failed::" + message)
+          PY
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: btelcon-android-${{ matrix.abi }}
+          path: Btelcon-*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      # The libraries as built, not stripped: what turns a crash report's "+0x..." offsets back into functions and lines.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: btelcon-android-${{ matrix.abi }}-symbols
+          path: build/**/libfalcon_*.so
+          retention-days: 7
+
+      # The app on an Android 10 emulator: it installs, the launcher comes up and its page is drawn. (The game needs an account that owns Minecraft, so it
+      # is not started here.)
+      - name: Start it on an emulator
+        if: matrix.abi == 'x86_64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"  # (avdmanager and the emulator do not agree on the default)
+          mkdir -p "$ANDROID_AVD_HOME" emulator
+          yes | "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-29;default;x86_64" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n test -k "system-images;android-29;default;x86_64" -d pixel
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -dns-server 8.8.8.8 > emulator/emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 420 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' \
+            || { tail -40 emulator/emulator.log; echo "the emulator did not start"; exit 1; }
+          # "boot completed" comes before the network is up.
+          timeout 180 "$adb" shell 'until ping -c 1 -W 2 login.live.com 2>&1 | grep -q "^PING"; do sleep 3; done' \
+            || { "$adb" shell "dumpsys connectivity | head -40; getprop | grep dns"; echo "no name resolution on the emulator"; }
+          # The launcher's HTTPS, with the bundle the app carries, against the servers signing in and downloading go to.
+          "$adb" push "$(find build -name falcon_tls_probe -type f | head -1)" /data/local/tmp/probe
+          "$adb" push certs/cacert.pem /data/local/tmp/cacert.pem
+          "$adb" shell "chmod 755 /data/local/tmp/probe && SSL_CERT_FILE=/data/local/tmp/cacert.pem /data/local/tmp/probe" | tee emulator/https.txt
+          grep -qx "all reached" emulator/https.txt
+          "$adb" install Btelcon-*.apk
+          "$adb" shell settings put secure immersive_mode_confirmations confirmed
+          "$adb" shell am start -W -n xyz.literaluu.falcon/.LauncherActivity
+          sleep 25
+          "$adb" exec-out screencap -p > emulator/launcher.png
+          "$adb" logcat -d > emulator/logcat.txt
+          grep -E "FATAL|AndroidRuntime|chromium.*(Error|Uncaught)|falcon" emulator/logcat.txt | tail -40 || true
+          "$adb" shell pidof xyz.literaluu.falcon || { echo "the app is not running"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'x86_64' && !cancelled()
+        with:
+          name: btelcon-android-emulator
+          path: emulator/
+          retention-days: 7

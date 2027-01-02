@@ -1,0 +1,473 @@
+#include "falcon/world/minecart.hpp"
+
+#include "player_internal.hpp"  // mthFloor, collideAabb, aabbCollides
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+// A minecart riding a rail: AbstractMinecart's own tick, kept to what a straight or an ascending rail does (RailBlock's shapes). The cart
+// follows the rail's line, is slowed by its own friction, gathers speed down a slope and loses it up one, is pushed along by a powered rail
+// that redstone has lit (PoweredRailBlock) and held on a slope by one that has not; a rider steers nothing. Off a rail it falls.
+
+namespace falcon {
+
+namespace {
+
+// AbstractMinecart's own numbers.
+constexpr double kFriction = 0.96;         // a cart on a rail loses 4% of the speed it has each tick
+constexpr double kFrictionRidden = 0.997;  // with a player in it it keeps almost all of it
+constexpr double kPoweredPush = 0.06;      // what a lit powered rail adds to the speed along it, a tick
+constexpr double kLaunched = 0.02;         // ... and the speed it starts a cart that stands still at
+// Gravity along a rail that climbs a block over a block: Entity's 0.04 a tick, times the sine of the slope.
+constexpr double kSlopeAcceleration = 0.028284271247461902;
+// The rail climbs a block over a block of ground, so the cart tips with it.
+constexpr float kSlopeTilt = 45.0f;
+constexpr double kStill = 1.0e-4;  // (a cart that goes slower than this is standing still)
+constexpr double kRadToDeg = 57.29577951308232;
+
+constexpr const char* kShapeNames[10] = {"north_south", "east_west", "ascending_east", "ascending_west", "ascending_north",
+                                         "ascending_south", "south_east", "south_west", "north_east", "north_west"};
+
+float wrapDegrees(double degrees) {
+    double d = std::fmod(degrees, 360.0);
+    if (d >= 180.0) d -= 360.0;
+    if (d < -180.0) d += 360.0;
+    return static_cast<float>(d);
+}
+
+}  // namespace
+
+bool railShapeAscends(RailShape shape) {
+    return shape == RailShape::AscendingEast || shape == RailShape::AscendingWest || shape == RailShape::AscendingNorth || shape == RailShape::AscendingSouth;
+}
+
+bool railShapeRunsAlongZ(RailShape shape) {
+    switch (shape) {
+        case RailShape::NorthSouth:
+        case RailShape::AscendingNorth:
+        case RailShape::AscendingSouth: return true;
+        default: return false;
+    }
+}
+
+std::optional<RailShape> railShapeOf(const BlockRegistry& registry, Block block) {
+    const std::string_view shape = registry.get(block, "shape");
+    if (shape.empty()) return std::nullopt;
+    for (int i = 0; i < 10; ++i) {
+        if (shape == kShapeNames[i]) return static_cast<RailShape>(i);
+    }
+    return std::nullopt;
+}
+
+bool isRail(const BlockRegistry& registry, Block block) {
+    const std::string& name = registry.type(block).name;
+    return name == "rail" || name == "powered_rail" || name == "detector_rail" || name == "activator_rail";
+}
+
+bool isPoweredRail(const BlockRegistry& registry, Block block) {
+    const std::string& name = registry.type(block).name;
+    return name == "powered_rail";  // (an activator rail neither pushes a cart nor brakes it)
+}
+
+bool isDetectorRail(const BlockRegistry& registry, Block block) { return registry.type(block).name == "detector_rail"; }
+
+namespace {
+
+struct RailCell {
+    int x, y, z;
+};
+
+// net.minecraft.world.level.block.RailState.
+class RailState {
+public:
+    using At = std::function<Block(int, int, int)>;
+    using Set = std::function<void(int, int, int, Block)>;
+
+    RailState(const BlockRegistry& registry, RailCell pos, const At& at, const Set* set) : registry_(registry), pos_(pos), at_(at), set_(set) {
+        const Block block = at_(pos.x, pos.y, pos.z);
+        straight_ = registry_.type(block).name != "rail";  // (only the plain rail turns corners)
+        updateConnections(railShapeOf(registry_, block).value_or(RailShape::NorthSouth));
+    }
+
+    // RailState.place
+    void place(bool powered, bool first) {
+        const RailShape current = railShapeOf(registry_, at_(pos_.x, pos_.y, pos_.z)).value_or(RailShape::NorthSouth);
+        const RailCell north{pos_.x, pos_.y, pos_.z - 1}, south{pos_.x, pos_.y, pos_.z + 1}, west{pos_.x - 1, pos_.y, pos_.z}, east{pos_.x + 1, pos_.y, pos_.z};
+        const bool n = hasNeighbourRail(north), s = hasNeighbourRail(south), w = hasNeighbourRail(west), e = hasNeighbourRail(east);
+        const bool ns = n || s, we = w || e;
+        std::optional<RailShape> shape;
+        if (ns && !we) shape = RailShape::NorthSouth;
+        if (we && !ns) shape = RailShape::EastWest;
+        const bool se = s && e, sw = s && w, ne = n && e, nw = n && w;
+        if (!straight_) {
+            if (se && !n && !w) shape = RailShape::SouthEast;
+            if (sw && !n && !e) shape = RailShape::SouthWest;
+            if (nw && !s && !e) shape = RailShape::NorthWest;
+            if (ne && !s && !w) shape = RailShape::NorthEast;
+        }
+        if (!shape) {
+            if (ns && we) shape = current;
+            else if (ns) shape = RailShape::NorthSouth;
+            else if (we) shape = RailShape::EastWest;
+            if (!straight_) {
+                if (powered) {
+                    if (se) shape = RailShape::SouthEast;
+                    if (sw) shape = RailShape::SouthWest;
+                    if (ne) shape = RailShape::NorthEast;
+                    if (nw) shape = RailShape::NorthWest;
+                } else {
+                    if (nw) shape = RailShape::NorthWest;
+                    if (ne) shape = RailShape::NorthEast;
+                    if (sw) shape = RailShape::SouthWest;
+                    if (se) shape = RailShape::SouthEast;
+                }
+            }
+        }
+        const RailShape chosen = ascending(shape.value_or(current));
+        updateConnections(chosen);
+        const bool changed = write(chosen);
+        if (!first && !changed) return;
+        for (const RailCell& c : connections_) {
+            std::optional<RailState> other = railAt(c);
+            if (!other) continue;
+            other->removeSoftConnections();
+            if (other->canConnectTo(*this)) other->connectTo(*this);
+        }
+    }
+
+private:
+    [[nodiscard]] bool isRailAt(int x, int y, int z) const { return isRail(registry_, at_(x, y, z)); }
+
+    [[nodiscard]] std::optional<RailState> railAt(RailCell c) const {
+        for (const int dy : {0, 1, -1}) {
+            if (isRailAt(c.x, c.y + dy, c.z)) return RailState(registry_, {c.x, c.y + dy, c.z}, at_, set_);
+        }
+        return std::nullopt;
+    }
+
+    void updateConnections(RailShape shape) {
+        const int x = pos_.x, y = pos_.y, z = pos_.z;
+        const RailCell north{x, y, z - 1}, south{x, y, z + 1}, west{x - 1, y, z}, east{x + 1, y, z};
+        switch (shape) {
+            case RailShape::NorthSouth: connections_ = {north, south}; break;
+            case RailShape::EastWest: connections_ = {west, east}; break;
+            case RailShape::AscendingEast: connections_ = {west, {x + 1, y + 1, z}}; break;
+            case RailShape::AscendingWest: connections_ = {{x - 1, y + 1, z}, east}; break;
+            case RailShape::AscendingNorth: connections_ = {{x, y + 1, z - 1}, south}; break;
+            case RailShape::AscendingSouth: connections_ = {north, {x, y + 1, z + 1}}; break;
+            case RailShape::SouthEast: connections_ = {east, south}; break;
+            case RailShape::SouthWest: connections_ = {west, south}; break;
+            case RailShape::NorthWest: connections_ = {west, north}; break;
+            case RailShape::NorthEast: connections_ = {east, north}; break;
+        }
+    }
+
+    [[nodiscard]] bool hasConnection(RailCell c) const {
+        return std::ranges::any_of(connections_, [c](const RailCell& o) { return o.x == c.x && o.z == c.z; });
+    }
+
+    // RailState.removeSoftConnections: the sides this rail points at where no rail points back are given up.
+    void removeSoftConnections() {
+        std::vector<RailCell> kept;
+        for (const RailCell& c : connections_) {
+            const std::optional<RailState> other = railAt(c);
+            if (other && other->hasConnection(pos_)) kept.push_back(other->pos_);
+        }
+        connections_ = std::move(kept);
+    }
+
+    [[nodiscard]] bool canConnectTo(const RailState& o) const { return hasConnection(o.pos_) || connections_.size() != 2; }
+
+    [[nodiscard]] bool hasNeighbourRail(RailCell c) const {
+        std::optional<RailState> other = railAt(c);
+        if (!other) return false;
+        other->removeSoftConnections();
+        return other->canConnectTo(*this);
+    }
+
+    // A straight line that meets a rail one block higher climbs to it.
+    [[nodiscard]] RailShape ascending(RailShape shape) const {
+        const int x = pos_.x, y = pos_.y + 1, z = pos_.z;
+        if (shape == RailShape::NorthSouth) {
+            if (isRailAt(x, y, z - 1)) shape = RailShape::AscendingNorth;
+            if (isRailAt(x, y, z + 1)) shape = RailShape::AscendingSouth;
+        }
+        if (shape == RailShape::EastWest) {
+            if (isRailAt(x + 1, y, z)) shape = RailShape::AscendingEast;
+            if (isRailAt(x - 1, y, z)) shape = RailShape::AscendingWest;
+        }
+        return shape;
+    }
+
+    bool write(RailShape shape) {
+        const Block now = at_(pos_.x, pos_.y, pos_.z);
+        const Block next = registry_.with(now, "shape", kShapeNames[static_cast<int>(shape)]);
+        if (next == now) return false;
+        (*set_)(pos_.x, pos_.y, pos_.z, next);
+        return true;
+    }
+
+    // RailState.connectTo: this rail turns to take `o` in.
+    void connectTo(const RailState& o) {
+        connections_.push_back(o.pos_);
+        const bool n = hasConnection({pos_.x, pos_.y, pos_.z - 1}), s = hasConnection({pos_.x, pos_.y, pos_.z + 1});
+        const bool w = hasConnection({pos_.x - 1, pos_.y, pos_.z}), e = hasConnection({pos_.x + 1, pos_.y, pos_.z});
+        std::optional<RailShape> shape;
+        if (n || s) shape = RailShape::NorthSouth;
+        if (w || e) shape = RailShape::EastWest;
+        if (!straight_) {
+            if (s && e && !n && !w) shape = RailShape::SouthEast;
+            if (s && w && !n && !e) shape = RailShape::SouthWest;
+            if (n && w && !s && !e) shape = RailShape::NorthWest;
+            if (n && e && !s && !w) shape = RailShape::NorthEast;
+        }
+        write(ascending(shape.value_or(RailShape::NorthSouth)));
+    }
+
+    const BlockRegistry& registry_;
+    RailCell pos_;
+    const At& at_;
+    const Set* set_;
+    bool straight_ = false;
+    std::vector<RailCell> connections_;
+};
+
+// AbstractMinecart.EXITS: the two ends of each shape, from the middle of its block.
+struct RailExits {
+    int ax, ay, az, bx, by, bz;
+};
+constexpr RailExits kExits[10] = {{0, 0, -1, 0, 0, 1},  {-1, 0, 0, 1, 0, 0},  {-1, -1, 0, 1, 0, 0}, {-1, 0, 0, 1, -1, 0}, {0, 0, -1, 0, -1, 1},
+                                  {0, -1, -1, 0, 0, 1}, {0, 0, 1, 1, 0, 0},   {0, 0, 1, -1, 0, 0},  {0, 0, -1, -1, 0, 0}, {0, 0, -1, 1, 0, 0}};
+
+}  // namespace
+
+void connectRail(const BlockRegistry& registry, int x, int y, int z, const std::function<Block(int, int, int)>& at, const std::function<void(int, int, int, Block)>& set, bool powered,
+                 bool first) {
+    if (!isRail(registry, at(x, y, z))) return;
+    RailState(registry, {x, y, z}, at, &set).place(powered, first);
+}
+
+int railNeighbourCount(const BlockRegistry& registry, int x, int y, int z, const std::function<Block(int, int, int)>& at) {
+    int count = 0;
+    for (const auto& [dx, dz] : {std::pair{0, -1}, std::pair{0, 1}, std::pair{-1, 0}, std::pair{1, 0}}) {
+        count += isRail(registry, at(x + dx, y, z + dz)) || isRail(registry, at(x + dx, y + 1, z + dz)) || isRail(registry, at(x + dx, y - 1, z + dz));
+    }
+    return count;
+}
+
+Aabb MinecartBody::boundingBox() const {
+    const double half = kWidth / 2.0;
+    return {x - half, y, z - half, x + half, y + kHeight, z + half};
+}
+
+bool MinecartBody::collides(const Level& level) const { return aabbCollides(level, boundingBox()); }
+
+std::array<double, 3> MinecartBody::seat() const { return {x, y + kRiderHeight, z}; }
+
+// Entity.move(SELF) for the cart's box: what it is allowed to move by, and the speed it loses against a wall.
+void MinecartBody::move(const Level& level) {
+    const std::array<double, 3> allowed = collideAabb(level, boundingBox(), vx, vy, vz);
+    if (std::abs(allowed[0]) + std::abs(allowed[1]) + std::abs(allowed[2]) > 1.0E-7) {
+        x += allowed[0];
+        y += allowed[1];
+        z += allowed[2];
+    }
+    const bool blockedX = std::abs(allowed[0] - vx) > 1.0E-7, blockedZ = std::abs(allowed[2] - vz) > 1.0E-7;
+    const bool vertical = std::abs(allowed[1] - vy) > 1.0E-7;
+    horizontalCollision = blockedX || blockedZ;
+    if (blockedX) vx = 0.0;
+    if (blockedZ) vz = 0.0;
+    onGround = vertical && vy < 0.0;
+    if (vertical) vy = 0.0;
+}
+
+// MinecartFurnace.applyNaturalSlowdown and calculateNewPushAlong: with a push, the speed is kept at 0.8 of itself and the push added, and the push is turned
+// to run along the way the cart moves (Vec3.projectedOn, normalize, scale to its own length). With none it only loses 2% of its speed.
+bool MinecartBody::applyFurnacePush() {
+    if (!furnace) return false;
+    const double pushSq = pushX * pushX + pushZ * pushZ;
+    if (pushSq <= 1e-7) {
+        vx *= 0.98;
+        vz *= 0.98;
+        return false;
+    }
+    const double moveSq = vx * vx + vz * vz;
+    if (pushSq > 1e-4 && moveSq > 1e-3) {
+        const double dot = pushX * vx + pushZ * vz;
+        const double sign = dot > 0.0 ? 1.0 : dot < 0.0 ? -1.0 : 0.0;
+        const double moveLen = std::sqrt(moveSq), pushLen = std::sqrt(pushSq);
+        pushX = sign * vx / moveLen * pushLen;
+        pushZ = sign * vz / moveLen * pushLen;
+    }
+    // In water the whole motion, push and all, is scaled to a tenth (MinecartFurnace.applyNaturalSlowdown).
+    const double wet = inWater ? 0.1 : 1.0;
+    vx = (vx * 0.8 + pushX) * wet;
+    vz = (vz * 0.8 + pushZ) * wet;
+    return true;
+}
+
+// Off a rail: Entity's gravity and the drag of the air or of the ground, without the game's own steps up a block (a cart does not climb).
+void MinecartBody::fall(const Level& level) {
+    vy -= 0.04;
+    if (!applyFurnacePush()) {
+        const double drag = onGround ? 0.7 : 0.98;
+        vx *= drag;
+        vz *= drag;
+    }
+    move(level);
+}
+
+// VehicleEntity.hurtServer: the way it is hit flips, it shakes for ten ticks, and the blow counts ten times its damage.
+void MinecartBody::hurt(float amount) {
+    hurtDir = -hurtDir;
+    hurtTime = 10;
+    damage += amount * 10.0f;
+}
+
+void MinecartBody::tick(const Level& level, const RailSignal& powered, bool ridden) {
+    if (hurtTime > 0) --hurtTime;
+    if (damage > 0.0f) damage = std::max(0.0f, damage - 1.0f);
+    // Entity.setOldPosAndRot's bookkeeping is the session's (it keeps where the cart was a tick ago, for the frames between ticks).
+    const BlockRegistry& registry = blockRegistry();
+    // AbstractMinecart.getCurrentRailPosition: the block the cart is in, or the one under it when that is a rail.
+    int rx = mthFloor(x), ry = mthFloor(y), rz = mthFloor(z);
+    if (isRail(registry, level.block(rx, ry - 1, rz))) --ry;
+    const Block railBlock = level.block(rx, ry, rz);
+    const std::optional<RailShape> shape = railShapeOf(registry, railBlock);
+    onRails = shape.has_value();
+    railCell = {rx, ry, rz};
+    onPoweredRail = onDetectorRail = poweredRailLit = false;
+    if (!onRails) {
+        tilt = 0.0f;
+        fall(level);
+        return;
+    }
+    railShape = *shape;
+    onPoweredRail = isPoweredRail(registry, railBlock);
+    onDetectorRail = isDetectorRail(registry, railBlock);
+    // PoweredRailBlock.isRailPowered: redstone power at the rail or at the block above it (a redstone block laid over a rail lights it).
+    // (The "powered" state carries the power along a line of them: world/redstone.cpp.)
+    if (onPoweredRail) poweredRailLit = registry.get(railBlock, "powered") == "true" || (powered && (powered(rx, ry, rz) > 0 || powered(rx, ry + 1, rz) > 0));
+
+    const RailExits& exits = kExits[static_cast<int>(railShape)];
+    if (railShapeAscends(railShape)) {  // (the pull is to the low end)
+        if (railShape == RailShape::AscendingEast) vx -= kSlopeAcceleration;
+        if (railShape == RailShape::AscendingWest) vx += kSlopeAcceleration;
+        if (railShape == RailShape::AscendingNorth) vz += kSlopeAcceleration;
+        if (railShape == RailShape::AscendingSouth) vz -= kSlopeAcceleration;
+    }
+    // The speed is turned to run along the rail, whichever way it was going of the two.
+    double dirX = exits.bx - exits.ax, dirZ = exits.bz - exits.az;
+    const double length = std::hypot(dirX, dirZ);
+    dirX /= length;
+    dirZ /= length;
+    if (vx * dirX + vz * dirZ < 0.0) {
+        dirX = -dirX;
+        dirZ = -dirZ;
+    }
+    applyFurnacePush();
+    double speed = std::min(2.0, std::hypot(vx, vz));
+    if (onPoweredRail && !poweredRailLit) {
+        // A powered rail with no power holds a cart on its slope (it does not roll back down) and brakes one on flat ground.
+        speed = railShapeAscends(railShape) ? 0.0 : speed < 0.03 ? 0.0 : speed * 0.5;
+    }
+    // And the cart is put on the line between the rail's two ends.
+    const double x0 = rx + 0.5 + exits.ax * 0.5, z0 = rz + 0.5 + exits.az * 0.5;
+    const double lineX = (exits.bx - exits.ax) * 0.5, lineZ = (exits.bz - exits.az) * 0.5;
+    const double onLine = lineX == 0.0 ? z - rz : lineZ == 0.0 ? x - rx : ((x - x0) * lineX + (z - z0) * lineZ) * 2.0;
+    x = x0 + lineX * onLine;
+    z = z0 + lineZ * onLine;
+    speed *= ridden ? kFrictionRidden : kFriction;
+    if (onPoweredRail && poweredRailLit) {
+        if (speed < kStill) {
+            // Nothing says which way the rail runs while the cart stands still: it leaves the way it points.
+            const double heading = static_cast<double>(yaw) / kRadToDeg;
+            if (std::cos(heading) * dirX + std::sin(heading) * dirZ < 0.0) {
+                dirX = -dirX;
+                dirZ = -dirZ;
+            }
+            speed = kLaunched;
+        } else {
+            speed += kPoweredPush;
+        }
+    }
+    // NewMinecartBehavior.getMaxSpeed: a plain cart's top speed is halved in water; MinecartFurnace.getMaxSpeed halves it again on dry rail
+    // and takes three quarters of it in water.
+    const double base = inWater ? kMaxSpeed * 0.5 : kMaxSpeed;
+    speed = std::min(speed, furnace ? base * (inWater ? 0.75 : 0.5) : base);
+
+    // It rides the rail: no fall, and the block under it carries it up the ramp of a slope.
+    vy = 0.0;
+    vx = speed * dirX;
+    vz = speed * dirZ;
+    move(level);
+    onGround = true;  // (the rail holds it up, whether or not the move was stopped by a wall)
+    // Past an end of this rail, it goes on the way that end faces and is put on the line of the rail it has entered.
+    if (const int nx = mthFloor(x), nz = mthFloor(z); (nx != rx || nz != rz) && speed > 0.0 && !horizontalCollision) {
+        const double step = std::hypot(vx, vz);
+        const double moveX = static_cast<double>(nx - rx), moveZ = static_cast<double>(nz - rz);
+        std::optional<RailShape> nextShape;
+        for (const int dy : {0, 1, -1}) {
+            nextShape = railShapeOf(registry, level.block(nx, ry + dy, nz));
+            if (nextShape) break;
+        }
+        if (nextShape) {
+            const RailExits& next = kExits[static_cast<int>(*nextShape)];
+            const double x0 = nx + 0.5 + next.ax * 0.5, z0 = nz + 0.5 + next.az * 0.5;
+            const double lineX = (next.bx - next.ax) * 0.5, lineZ = (next.bz - next.az) * 0.5;
+            if (lineX == 0.0) {
+                x = nx + 0.5;
+            } else if (lineZ == 0.0) {
+                z = nz + 0.5;
+            } else {
+                const double t = ((x - x0) * lineX + (z - z0) * lineZ) / (lineX * lineX + lineZ * lineZ);
+                x = x0 + lineX * t;
+                z = z0 + lineZ * t;
+            }
+            double dirX = next.bx - next.ax, dirZ = next.bz - next.az;
+            const double length = std::hypot(dirX, dirZ);
+            dirX /= length;
+            dirZ /= length;
+            if (moveX * dirX + moveZ * dirZ < 0.0) {
+                dirX = -dirX;
+                dirZ = -dirZ;
+            }
+            vx = step * dirX;
+            vz = step * dirZ;
+        } else {
+            vx = step * moveX;
+            vz = step * moveZ;
+        }
+    }
+
+    // How high the rail stands under the cart: a flat rail a sixteenth up, a slope by how far along the ramp it has come.
+    double railY = static_cast<double>(ry) + kRailTop;
+    if (railShapeAscends(railShape)) {
+        double along = 0.0;
+        switch (railShape) {
+            case RailShape::AscendingEast: along = x - static_cast<double>(rx); break;  // low at the west end, high at the east
+            case RailShape::AscendingWest: along = 1.0 - (x - static_cast<double>(rx)); break;
+            case RailShape::AscendingSouth: along = z - static_cast<double>(rz); break;
+            case RailShape::AscendingNorth: along = 1.0 - (z - static_cast<double>(rz)); break;
+            default: break;
+        }
+        railY += std::clamp(along, 0.0, 1.0);
+    }
+    y = railY;
+
+    // The way the cart points follows the way it goes (AbstractMinecart's atan2(dx, dz) measured on the model's own axis: the cart's
+    // length is along x, so 0 degrees is east and 90 south, which is what AbstractMinecartRenderer turns it by).
+    if (std::hypot(vx, vz) > kStill) yaw = wrapDegrees(std::atan2(vz, vx) * kRadToDeg);
+    if (railShapeAscends(railShape)) {
+        const double climbX = railShape == RailShape::AscendingEast ? 1.0 : railShape == RailShape::AscendingWest ? -1.0 : 0.0;
+        const double climbZ = railShape == RailShape::AscendingSouth ? 1.0 : railShape == RailShape::AscendingNorth ? -1.0 : 0.0;
+        const double pointX = std::cos(static_cast<double>(yaw) / kRadToDeg), pointZ = std::sin(static_cast<double>(yaw) / kRadToDeg);
+        tilt = pointX * climbX + pointZ * climbZ >= 0.0 ? kSlopeTilt : -kSlopeTilt;
+    } else {
+        tilt = 0.0f;
+    }
+}
+
+}  // namespace falcon

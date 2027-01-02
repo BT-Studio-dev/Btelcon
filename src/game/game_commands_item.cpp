@@ -1,0 +1,88 @@
+// The item argument of /give and /item: "diamond_sword[damage=5,enchantments={sharpness:3}]" (ItemParser).
+
+#include "command_runner.hpp"
+
+#include "falcon/game/snbt.hpp"
+#include "falcon/world/enchantments.hpp"
+#include "falcon/world/potions.hpp"
+
+namespace falcon {
+
+std::optional<ItemStack> CommandRunner::itemArgument(const std::string& text) {
+    const std::size_t bracket = text.find('[');
+    const std::string id = text.substr(0, text.find_first_of("[{"));
+    const auto item = itemRegistry().find(id);
+    if (!item || *item == Item::Air) {
+        fail(tr("argument.item.id.invalid", {id}));
+        return std::nullopt;
+    }
+    ItemStack stack(*item, 1);
+    if (bracket == std::string::npos) return stack;
+    if (text.back() != ']') {
+        fail(tr("arguments.item.component.expected"));
+        return std::nullopt;
+    }
+    // The components are "name=value" pairs with SNBT values: cut at the commas outside every bracket and quote.
+    const std::string inner = text.substr(bracket + 1, text.size() - bracket - 2);
+    std::vector<std::string> parts;
+    std::size_t start = 0;
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t i = 0; i <= inner.size(); ++i) {
+        if (i < inner.size()) {
+            const char c = inner[i];
+            if (quote != 0) {
+                if (c == '\\') ++i;
+                else if (c == quote) quote = 0;
+                continue;
+            }
+            if (c == '"' || c == '\'') quote = c;
+            if (c == '[' || c == '{') ++depth;
+            if (c == ']' || c == '}') --depth;
+            if (c != ',' || depth != 0) continue;
+        }
+        if (i > start) parts.push_back(inner.substr(start, i - start));
+        start = i + 1;
+    }
+    for (const std::string& part : parts) {
+        const std::size_t eq = part.find('=');
+        std::string name = part.substr(0, eq);
+        while (!name.empty() && name.front() == ' ') name.erase(0, 1);
+        while (!name.empty() && name.back() == ' ') name.pop_back();
+        if (!name.empty() && name.front() == '!') continue;  // (a component taken away: there is nothing to take)
+        name = stripNamespace(name);
+        const std::string written = eq == std::string::npos ? std::string() : part.substr(eq + 1);
+        const std::optional<NbtTag> value = parseSnbt(written);
+        if (!value) {
+            fail(tr("arguments.item.component.malformed", {name, written}));
+            return std::nullopt;
+        }
+        if (name == "damage" && value->isInteger()) {
+            stack.damage = std::clamp(static_cast<int>(value->integer), 0, std::max(0, stack.maxDamage()));
+        } else if (name == "repair_cost" && value->isInteger()) {
+            stack.workPenalty = std::max(0, static_cast<int>(value->integer));
+        } else if (name == "custom_name" || name == "item_name") {
+            stack.customName = component(written);
+        } else if (name == "enchantments" || name == "stored_enchantments") {
+            // {sharpness: 3}, or the older {levels: {...}}.
+            const NbtTag* levels = value->get("levels");
+            for (const auto& [enchantment, level] : (levels != nullptr ? *levels : *value).fields) {
+                if (level.isInteger()) applyEnchantment(stack, "minecraft:" + stripNamespace(enchantment), static_cast<int>(level.integer));
+            }
+        } else if (name == "potion_contents") {
+            const std::string potion = value->type == NbtTag::Type::String ? value->text : value->getString("potion");
+            stack.potion = makePotionContents(stripNamespace(potion));
+            if (!stack.potion.isEmpty()) stack.tintColor = stack.potion.color;
+        } else if (name == "dyed_color") {
+            const NbtTag* rgb = value->get("rgb");
+            const NbtTag& colour = rgb != nullptr ? *rgb : *value;
+            if (colour.isInteger()) stack.tintColor = static_cast<int>(colour.integer & 0xFFFFFF);
+        } else {
+            // Kept as written: it does nothing here, but two stacks that differ in it stay apart.
+            stack.components += (stack.components.empty() ? "" : ",") + name + "=" + written;
+        }
+    }
+    return stack;
+}
+
+}  // namespace falcon
