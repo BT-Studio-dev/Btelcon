@@ -2,6 +2,7 @@
 //! [`MIN_Y`] (-64) to [`MAX_Y`] (320), and blocks are stored as `u16` ids from
 //! [`registry`]. Later phases add 16-high sections, light arrays and palettes on top.
 
+pub mod mesher;
 pub mod registry;
 
 /// Blocks along one horizontal axis of a chunk.

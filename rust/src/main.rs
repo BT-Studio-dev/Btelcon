@@ -7,6 +7,7 @@
 
 use btelcon::render::{HeadlessRenderer, Renderer};
 use btelcon::version;
+use btelcon::world::mesher::mesh_chunk;
 use btelcon::world::{registry, Chunk, MIN_Y};
 
 fn main() {
