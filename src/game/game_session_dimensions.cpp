@@ -338,7 +338,7 @@ daycycle::Sky GameSession::dimensionSky(const Camera& cam) const {
         sky.zenith = {0.0f, 0.0f, 0.0f};
         sky.endSky = true;
         sky.sunDir = {0.0f, 0.0f, 0.0f};
-        sky.skyLightFactor = 0.0f;
+        sky.skyLightFactor = 0.5f;  // (the End's own dim light: sky light at half strength, so the pillars and the dragon stand out of the dark)
         sky.skyLightColor = {0.675f, 0.376f, 0.804f};  // #ac60cd
         sky.ambient = {0.247f, 0.278f, 0.247f};        // #3f473f
         sky.sinAngle = 0.0f;

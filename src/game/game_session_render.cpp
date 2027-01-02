@@ -295,7 +295,7 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
     // is close behind it). Whichever ends first is the one the world fades into, so this is set as the dimension's own fog.
     float fogStart = dimension_ == 1 ? 10.0f : 1.0e9f, fogEnd = dimension_ == 1 ? 96.0f : 2.0e9f;
     if (dimension_ == 0) {
-        // The atmosphere's own fog, 0 to 1024 blocks, which rain draws in (AtmosphericFogEnvironment.setupFog). Not over the LODs, which it would swallow.
+        // The atmosphere's own fog (AtmosphericFogEnvironment.setupFog), ending where the drawn world ends when there are no LODs behind the chunks; rain draws it in. Not over the LODs, which it would swallow.
         const int x = static_cast<int>(std::floor(cam.x)), y = static_cast<int>(std::floor(cam.y)), z = static_cast<int>(std::floor(cam.z));
         const auto now = std::chrono::steady_clock::now();
         const float ticks = std::min(20.0f, std::chrono::duration<float>(now - rainFogAt_).count() * 20.0f);
@@ -305,11 +305,12 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
         for (int up = 1; open && weather_.rainLevel > 0.0f && up <= 32; ++up) open = registry_->isAir(renderer_.level().block(x, y + up, z));
         const float target = open ? weather_.rainLevel * (precipitationAt(x, y, z) == weather::Precipitation::None ? 0.5f : 1.0f) : 0.0f;
         rainFog_ += (target - rainFog_) * std::min(1.0f, ticks * 0.2f);
-        if (!services_.options.lodsEnabled) {
-            fogStart = -160.0f * rainFog_;
-            fogEnd = 1024.0f - 256.0f * rainFog_;
+        if (!renderer_.lodsActive()) {  // (no LODs behind the chunks: a server's world, or LODs off in the options. Like the game's, this fog then ends where the drawn world does, so the edge fogs out to the horizon instead of ending against the sky disc.)
+            const float far = static_cast<float>(renderDistance()) * 16.0f;
+            fogEnd = far * (1.0f - 0.25f * rainFog_);
+            fogStart = fogEnd * 0.6f - 160.0f * rainFog_;
         }
-    } else if (dimension_ == 2 && mobSim_ != nullptr && !services_.options.lodsEnabled) {
+    } else if (dimension_ == 2 && mobSim_ != nullptr && !renderer_.lodsActive()) {
         // The dragon's boss bar makes the world foggy while the fight is on (BossEvent.shouldCreateWorldFog); not with LODs, which it would hide.
         for (const Mob& m : mobSim_->mobs()) {
             if (!m.dead() && std::string_view(m.species->id) == "ender_dragon") {

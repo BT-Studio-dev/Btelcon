@@ -330,7 +330,7 @@ void main() {
         return;
     }
     if (uVoid > 0.5 && d.y < 0.0) {  // SkyRenderer.renderDarkDisc
-        frag = vec4(uHorizon * (1.0 - clamp(-d.y * 16.0, 0.0, 1.0)), 1.0);
+        frag = vec4(uHorizon * (1.0 - 0.75 * clamp(-d.y * 16.0, 0.0, 1.0)), 1.0);  // (the game's disc is a darkened horizon colour, never pitch black)
         return;
     }
     float t = clamp(d.y, 0.0, 1.0);

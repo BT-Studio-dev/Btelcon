@@ -253,6 +253,7 @@ public:
     // server's: its terrain is not known here).
     void setLods(const LodSettings& settings);
     [[nodiscard]] LodStats lodStats() const { return lod_ ? lod_->stats() : LodStats{}; }
+    [[nodiscard]] bool lodsActive() const { return lodSettings_.enabled; }  // (LODs really drawing behind the chunks: off on a server's world even when the option is on)
     // Where this world's LOD columns are kept on disk (world/lod_store.hpp; usually `<world>/lod`), and whether this run may
     // write them. Reading always works: a test run still gets a fast second visit.
     void setLodStore(const std::filesystem::path& worldDirectory);
