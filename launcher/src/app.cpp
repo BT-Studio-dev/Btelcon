@@ -231,8 +231,22 @@ fs::path clientLogFile() {
 
 }  // namespace
 
+// Where the downloaded game files live (<root>/<version>/...). On Android that is the selected
+// game folder (FALCON_GAME_DIR: the visible btelcon/games when all-files access was granted, else
+// the app-private game folder), so LauncherActivity's folder migration and this root can never
+// disagree — disagreeing is what orphaned finished downloads in the other folder while the Game
+// files card said "Not downloaded yet". Elsewhere it stays Falcon's own game folder, apart from
+// the client's ~/.minecraft.
+fs::path gameFilesRoot() {
+#ifdef __ANDROID__
+    return falcon::minecraftDir().value_or(dataRoot() / "game");
+#else
+    return dataRoot() / "game";
+#endif
+}
+
 App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClient)
-    : http_(http), options_(std::move(options)), hooks_(std::move(hooks)), client_(bundledClient), auth_(http, options_.clientId), files_(http, dataRoot() / "game", options_.tables), modrinth_(http) {
+    : http_(http), options_(std::move(options)), hooks_(std::move(hooks)), client_(bundledClient), auth_(http, options_.clientId), files_(http, gameFilesRoot(), options_.tables), modrinth_(http) {
     const bool mock = options_.mock || !options_.mockState.empty();
     // The shader pack the client last had on (it keeps the choice in falcon_options.txt). Read now so the
     // Shaders tab starts on the truth instead of showing every installed pack as enabled.
@@ -276,7 +290,7 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
                   {"setup", {{"steps", json::array()}, {"error", nullptr}}},
                   {"auth", {{"configured", auth_.configured() || mock}, {"status", "signedOut"}, {"message", ""}, {"error", nullptr}}},
                   {"account", nullptr},
-                  {"game", {{"status", "unknown"}, {"phase", ""}, {"label", ""}, {"done", 0}, {"total", 0}, {"error", nullptr}, {"version", options_.gameVersion}, {"data", mock || usableGameData().has_value()}}},
+                  {"game", {{"status", gameIdleStatus()}, {"phase", ""}, {"label", ""}, {"done", 0}, {"total", 0}, {"error", nullptr}, {"version", options_.gameVersion}, {"data", mock || usableGameData().has_value()}}},
                   {"settings", {{"keepOpen", true}, {"autoUpdate", true}, {"darkTheme", !mock && loadConfig().value("darkTheme", false)}, {"palette", palette}, {"fullscreen", false}, {"vsync", true}, {"defaultSkin", defaultSkin}}},
                   {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}}},
                   {"shaders", {{"dir", narrow(shaderpacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", enabledShader}}},
@@ -1315,8 +1329,8 @@ void App::launchJob() {
     if (hooks_.startGame) {
         std::vector<std::string> arguments = {"--assets", narrow(files_.assetsDir(options_.gameVersion).wstring()), "--username", account.name, "--uuid", account.uuid};
 #ifdef __ANDROID__
-        // Keep options, saves and shader packs in the selected shared game folder, separately from
-        // versioned downloads, while retaining the launcher's existing mods folder.
+        // Keep options, saves and shader packs in the selected game folder (the versioned downloads
+        // live under it too, as <version> folders), while retaining the launcher's existing mods folder.
         arguments.push_back("--game-dir");
         arguments.push_back(narrow(clientGameDir().wstring()));
         arguments.push_back("--mods-dir");
@@ -1638,8 +1652,9 @@ fs::path App::savesDir() const { return clientGameDir() / "saves"; }
 
 fs::path App::clientGameDir() const {
 #ifdef __ANDROID__
-    // Downloads stay in files/Falcon/game/<version>; options, saves and shader packs use the
-    // shared app-private game folder selected by LauncherActivity/GameActivity.
+    // The versioned downloads live under this same selected folder (as <version> subfolders:
+    // GameFiles is rooted here on Android, see gameFilesRoot), so a folder migration moves
+    // options, saves and downloads together and the install check always looks in the right place.
     return falcon::minecraftDir().value_or(dataRoot() / "game");
 #else
     return falcon::minecraftDir().value_or(dataRoot());

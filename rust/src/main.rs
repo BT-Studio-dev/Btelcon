@@ -1,9 +1,11 @@
 //! Btelcon (Rust prototype) — entry point.
 //!
 //! With no arguments this runs the headless demo: it builds one superflat chunk with the
-//! same shapes the C++ engine uses and feeds it through the renderer trait, printing the
-//! version and block counts. `--version` prints just the game version; `--help` usage.
-//! There is no window, world generation or network play yet — see `README.md`.
+//! same shapes the C++ engine uses, lights and meshes it, and feeds it through the
+//! renderer trait, printing the version and block counts. `--anvil <region.mca> <cx> <cz>`
+//! loads one real chunk out of a Mojang region file; `--status <game-root>` reports whether
+//! Minecraft 26.4 is installed under a folder. `--version` prints just the game version;
+//! `--help` usage. There is no window or network play yet — see `README.md`.
 
 use btelcon::render::{HeadlessRenderer, Renderer};
 use btelcon::version;
@@ -19,8 +21,60 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("Usage: btelcon [--version] [--help]");
+        println!("Usage: btelcon [--version] [--help] [--status <game-root>] [--anvil <region.mca> <chunk_x> <chunk_z>]");
         println!("No-window prototype demo: builds a superflat chunk and renders it headlessly.");
+        println!("--status <game-root> reports whether Minecraft 26.4 is installed under that folder.");
+        println!("--anvil loads one chunk from a real Mojang region file and reports its blocks and faces.");
+        return;
+    }
+
+    if let Some(pos) = args.iter().position(|a| a == "--status") {
+        let Some(root) = args.get(pos + 1) else {
+            eprintln!("Usage: btelcon --status <game-root>");
+            std::process::exit(2);
+        };
+        let root = std::path::Path::new(root);
+        let installed = btelcon::game_files::is_installed(root, version::GAME_VERSION);
+        println!(
+            "{} (Minecraft {}): {}",
+            root.display(),
+            version::GAME_VERSION,
+            if installed { "Installed" } else { "Not downloaded yet" }
+        );
+        return;
+    }
+
+    if let Some(pos) = args.iter().position(|a| a == "--anvil") {
+        let usage = || {
+            eprintln!("Usage: btelcon --anvil <region.mca> <chunk_x> <chunk_z>");
+            std::process::exit(2);
+        };
+        let (Some(path), Some(cx), Some(cz)) =
+            (args.get(pos + 1), args.get(pos + 2), args.get(pos + 3))
+        else {
+            usage()
+        };
+        let (Ok(cx), Ok(cz)) = (cx.parse::<i32>(), cz.parse::<i32>()) else {
+            usage()
+        };
+        match RegionFile::open(path).and_then(|r| r.load_chunk(cx, cz)) {
+            Ok(Some(chunk)) => {
+                let mesh = mesh_chunk(&chunk);
+                println!(
+                    "{} chunk ({}, {}): {} non-air blocks, {} exposed faces",
+                    path,
+                    chunk.chunk_x(),
+                    chunk.chunk_z(),
+                    chunk.count_non_air(),
+                    mesh.vertex_count()
+                );
+            }
+            Ok(None) => println!("{}: no finished chunk at ({}, {})", path, cx, cz),
+            Err(e) => {
+                eprintln!("{}: {e}", path);
+                std::process::exit(1);
+            }
+        }
         return;
     }
 

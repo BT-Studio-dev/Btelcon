@@ -15,7 +15,10 @@ cargo test              # unit tests for every module
 cargo run               # builds one superflat chunk and "renders" it headlessly
 ```
 
-Run it with `--version` or `--help`. CI (`.github/workflows/rust.yml`) runs `cargo test`
+Run it with `--version` or `--help`, or point it at a real save with
+`--anvil <region.mca> <chunk_x> <chunk_z>` to load one chunk out of a Mojang region file;
+`--status <game-root>` reports whether Minecraft 26.4 is installed under a folder.
+CI (`.github/workflows/rust.yml`) runs `cargo test`
 and a release build on every change under `rust/`.
 
 ## Layout
@@ -23,8 +26,15 @@ and a release build on every change under `rust/`.
 | File | What it is |
 |---|---|
 | `src/version.rs` | The target release: game 26.4, protocol 778, world version 5136 (mirrors `../version.json`). |
-| `src/world/mod.rs` | Chunk storage: 16×384×16 columns, `y` from −64, floor-division chunk math. |
+| `src/world/mod.rs` | Chunk storage: 16×384×16 columns, `y` from −64, floor-division chunk math, per-block light arrays. |
 | `src/world/registry.rs` | Block ids and their `minecraft:` names (grows into the full registry). |
+| `src/world/anvil.rs` | Reading real saves: `.mca` region files → palette-decoded chunks (mirrors the C++ `SavedRegions`). |
+| `src/world/lighting.rs` | Light propagation: sky flood-down + wear-down spread, block light from emitters. |
+| `src/world/mesher.rs` | CPU meshing: exposed faces with the light in front of each. |
+| `src/nbt.rs` | The NBT reader (big-endian tagged trees) that save files are written in. |
+| `src/inflate.rs` | DEFLATE/zlib/gzip decoding — chunk records are compressed, and std has no inflate. |
+| `src/json.rs` | A minimal JSON reader for Mojang manifests/indexes and the `installed.json` marker. |
+| `src/game_files.rs` | Is a version actually installed? The C++ marker checks (`installed.json`, sounds file, extracted data). |
 | `src/net/mod.rs` | Wire primitives: signed varints, the default server port. |
 | `src/render/mod.rs` | The `Renderer` trait every backend implements; `HeadlessRenderer` counts instead of drawing. |
 | `src/main.rs` | The headless demo entry point. |

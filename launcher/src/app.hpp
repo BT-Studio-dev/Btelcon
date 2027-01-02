@@ -122,7 +122,7 @@ private:
     [[nodiscard]] std::filesystem::path modsIndexFile() const;
     // The folder the client plays from (options and shader packs live there): the same one the client picks when
     // the launcher starts it, ~/.minecraft, or Falcon's own data folder when there is no home. Android uses the
-    // app-private FALCON_GAME_DIR selected by its activities, separate from versioned downloaded files.
+    // FALCON_GAME_DIR selected by its activities, and the versioned downloads live under it as <version> folders.
     [[nodiscard]] std::filesystem::path clientGameDir() const;
     [[nodiscard]] std::filesystem::path shaderpacksDir() const;
     [[nodiscard]] std::filesystem::path shaderpacksIndexFile() const;
