@@ -116,8 +116,17 @@ jobs:
         if: matrix.abi == 'x86_64'
         run: cmake --build build --target falcon_tls_probe -j 4
 
+      # Beta update signing without repository secrets: the first build on a branch generates one
+      # beta key and actions/cache keeps it for later builds on that branch, so beta APKs share a
+      # signature and install over each other (a new throwaway key per build would force a wipe).
+      # Repository secrets, when set, always take precedence and are never written to the cache.
+      # Note: actions/cache is not a secret store; this key only signs downloadable beta builds.
+      - uses: actions/cache@v4
+        with:
+          path: .btelcon-signing
+          key: btelcon-beta-signing-key-v1
+
       # A phone keeps private app data across an update only when every APK has the same signature.
-      # Never silently substitute a new throwaway key for the repository's signing secret.
       - name: Package the APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -127,20 +136,35 @@ jobs:
           (
             set -e
             apk_suffix=
-            if [ -z "$KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
-              if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-                echo "ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD are required outside pull-request test builds." >&2
-                exit 1
-              fi
-              echo "Signing secrets are unavailable; using a disposable key for a pull-request test APK only." >&2
-              unset ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD
-              export ANDROID_ALLOW_THROWAWAY_KEY=1
-              apk_suffix=-pr-test
-            else
+            if [ -n "$KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+              echo "Signing: repository secret key."
               export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
               printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
               chmod 600 "$ANDROID_KEYSTORE"
               unset ANDROID_ALLOW_THROWAWAY_KEY
+            elif [ -f .btelcon-signing/key.p12 ] && [ -f .btelcon-signing/password.txt ]; then
+              echo "Signing: saved beta key restored from the Actions cache."
+              export ANDROID_KEYSTORE="$PWD/.btelcon-signing/key.p12"
+              export ANDROID_KEYSTORE_PASSWORD="$(cat .btelcon-signing/password.txt)"
+              unset ANDROID_ALLOW_THROWAWAY_KEY
+            elif [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              # First beta build on this branch: create the beta key once. The cache step above
+              # saves .btelcon-signing after this job, and later builds restore and reuse it.
+              echo "Signing: no saved beta key yet; generating one for the Actions cache (first beta build only)."
+              mkdir -p .btelcon-signing
+              beta_pw=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+              printf '%s' "$beta_pw" > .btelcon-signing/password.txt
+              export ANDROID_KEYSTORE="$PWD/.btelcon-signing/key.p12"
+              export ANDROID_KEYSTORE_PASSWORD="$beta_pw"
+              keytool -genkeypair -keystore "$ANDROID_KEYSTORE" -storetype PKCS12 -storepass "$beta_pw" -keypass "$beta_pw" \
+                -alias falcon -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Btelcon beta"
+              chmod 600 .btelcon-signing/key.p12 .btelcon-signing/password.txt
+              unset ANDROID_ALLOW_THROWAWAY_KEY
+            else
+              echo "Signing secrets are unavailable; using a disposable key for a pull-request test APK only." >&2
+              unset ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD
+              export ANDROID_ALLOW_THROWAWAY_KEY=1
+              apk_suffix=-pr-test
             fi
             version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
             # Stamp the commit into the version name (and the APK file name) so every build is
