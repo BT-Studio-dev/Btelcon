@@ -26,7 +26,9 @@ jobs:
         run: |
           set -o pipefail
           if ! cargo test 2>&1 | tee test.log; then
-            echo "::error::cargo test failed — tail of its output:"
+            echo "::error::cargo test failed — failing tests:"
+            grep -E "FAILED|panicked|^failures:$|^    [a-z_:]+::|test result:" test.log | head -15 | while IFS= read -r line; do echo "::error::$line"; done
+            echo "::error::tail of its output:"
             tail -40 test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi

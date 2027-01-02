@@ -154,8 +154,9 @@ mod tests {
         chunk.fill_layer(MIN_Y + 1, registry::DIRT);
         chunk.fill_layer(MIN_Y + 2, registry::GRASS_BLOCK);
         let mesh = mesh_chunk(&chunk);
-        // Top 256 + bottom 256 + perimeter sides (60 blocks x 3 layers).
-        assert_eq!(mesh.vertex_count(), 256 + 256 + 60 * 3);
+        // Top 256 + bottom 256 + perimeter sides (4 strips of 16 faces per layer —
+        // corners expose two faces) x 3 layers.
+        assert_eq!(mesh.vertex_count(), 256 + 256 + 64 * 3);
         assert_eq!(mesh.vertices.iter().filter(|v| v.face == Face::PosY).count(), 256);
     }
 
