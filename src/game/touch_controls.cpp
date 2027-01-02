@@ -36,6 +36,7 @@ constexpr std::array<Look, TouchControls::kCount> kLooks{{
     {"debug", "F3", "key.debug.overlay", {0.06f, 0.08f, 26}},
     {"view", "F5", "key.togglePerspective", {0.14f, 0.08f, 26}},
     {"drop", "Drop", "key.drop", {0.86f, 0.09f, 26}},
+    {"zoom", "Zoom", "key.zoom", {0.91f, 0.34f, 32, true}},  // (hidden until HUD Settings unhides it: Falcon Extras' zoom, held while touched)
 }};
 
 unsigned scaleAlpha(unsigned argb, float alpha) {
@@ -260,7 +261,7 @@ void TouchControls::down(int id, double x, double y, int guiWidth, int guiHeight
     if (finger.control == kSneak) {  // stays down until touched again: two thumbs are busy enough
         sneaking_ = !sneaking_;
         hold("key.sneak", sneaking_);
-    } else if (finger.control == kInventory || finger.control == kChat || finger.control >= kDebug) {  // one press each
+    } else if (finger.control == kInventory || finger.control == kChat || (finger.control >= kDebug && finger.control != kZoom)) {  // one press each (the zoom is held instead)
         tap(kLooks[static_cast<std::size_t>(finger.control)].action);
         return;
     } else if (finger.control >= 0) {
@@ -294,7 +295,7 @@ void TouchControls::up(int id) {
         if (finger.left) hold("key.left", false);
         if (finger.right) hold("key.right", false);
         if (finger.sprint) hold("key.sprint", false);
-    } else if (finger.control == kJump || finger.control == kAttack || finger.control == kUse) {
+    } else if (finger.control == kJump || finger.control == kAttack || finger.control == kUse || finger.control == kZoom) {
         hold(kLooks[static_cast<std::size_t>(finger.control)].action, false);
     }
 }

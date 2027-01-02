@@ -99,7 +99,7 @@ void FalconExtrasScreen::init() {
     keyButton_->width = controlWidth;
     keyButton_->height = 20;
     keyButton_->tooltip =
-        "The key the view zooms with, held.\nUnbound until you pick one: click it, then press a key (or click a mouse button).\nWhile it is held the wheel zooms further or back, "
+        "The key the view zooms with, held.\nUnbound until you pick one: click it, then press a key or tap one in the picker.\nWhile it is held the wheel zooms further or back, "
         "2x to 10x, and the far LODs the view looks at are made into real chunks, the way a spyglass does.";
     keyButton_->onPress = [this] { waiting_ = true; };
 
@@ -168,19 +168,34 @@ void FalconExtrasScreen::render(GuiGraphics& graphics, int mouseX, int mouseY, c
         graphics.text(fitText(font(), c.title, textWidth), static_cast<float>(textX), static_cast<float>(c.y + 4), 0xFFFFFFFFu, true, false, true);
         graphics.text(fitText(font(), c.line, textWidth), static_cast<float>(textX), static_cast<float>(c.y + 15), kMuted, true);
     }
-    if (hovered >= 0) {
+    if (hovered >= 0 && !waiting_) {
         const Card& c = cards_[static_cast<std::size_t>(hovered)];
         graphics.setTooltip(c.tooltip, mouseX, mouseY, c.x, c.y, c.w, c.h);
     }
 
     Screen::render(graphics, mouseX, mouseY, time);
+    if (waiting_) {
+        drawKeyPicker(graphics, width_, height_, mouseX, mouseY, services_.language,
+                      keyMappingName(keyMappingIndex(kZoomMapping), services_.language));
+    }
     graphics.renderTooltip();
 }
 
 bool FalconExtrasScreen::mouseClicked(double x, double y, int button) {
-    if (waiting_) {  // any mouse press, anywhere, becomes the new binding (as on the Key Binds screen)
-        bindings().set(keyMappingIndex(kZoomMapping), KeyId::mouse(button));
-        waiting_ = false;
+    if (waiting_) {  // the picker, as on the Key Binds screen: a tap picks its key, a press outside binds a mouse button
+        const KeyPickerHit hit = keyPickerAt(x, y, width_, height_);
+        if (hit.kind == KeyPickerHit::Kind::Key) {
+            bindings().set(keyMappingIndex(kZoomMapping), hit.key);
+            waiting_ = false;
+        } else if (hit.kind == KeyPickerHit::Kind::Unbind) {
+            bindings().set(keyMappingIndex(kZoomMapping), KeyId::unbound());
+            waiting_ = false;
+        } else if (hit.kind == KeyPickerHit::Kind::Cancel) {
+            waiting_ = false;  // (the old binding stands)
+        } else if (button >= 1) {
+            bindings().set(keyMappingIndex(kZoomMapping), KeyId::mouse(button));
+            waiting_ = false;
+        }
         return true;
     }
     return Screen::mouseClicked(x, y, button);

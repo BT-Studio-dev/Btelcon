@@ -53,8 +53,19 @@ protected:
     void renderContents(GuiGraphics& graphics) override;
 };
 
+// While an action waits for its key, the screen shows this picker: a grid of keys and mouse buttons to tap
+// (a phone has no keyboard to press until the game's own keyboard button is used), with Unbind and Cancel.
+// One layout serves both drawing and hit-testing, so the screen is the same at any size.
+struct KeyPickerHit {
+    enum class Kind { None, Key, Unbind, Cancel };
+    Kind kind = Kind::None;
+    KeyId key;
+};
+[[nodiscard]] KeyPickerHit keyPickerAt(double x, double y, int width, int height);
+void drawKeyPicker(GuiGraphics& graphics, int width, int height, int mouseX, int mouseY, const Language& language, const std::string& actionName);
+
 // Options -> Controls -> "Key Binds...": every action grouped by category, each with a button showing its key
-// (click it, then press a key or click a mouse button to rebind; Escape unbinds), a Reset button, a yellow mark
+// (click it, then press a key, click a mouse button or tap one in the picker to rebind; Escape unbinds), a Reset button, a yellow mark
 // and tooltip when another action uses the same key, and Reset Keys at the bottom. The bindings are saved with
 // the other settings. Nothing in this client reacts to them yet: there is no game to play.
 class KeyBindsScreen : public Screen {
@@ -62,8 +73,8 @@ public:
     KeyBindsScreen(ScreenNavigator& navigator, ScreenServices& services);
 
     void render(GuiGraphics& graphics, int mouseX, int mouseY, const FrameTime& time) override;
-    // While an action waits for its key, any mouse button or key binds it and Escape unbinds it (the screen
-    // does not close then).
+    // While an action waits for its key, a keyboard key, a mouse button or a tap in the picker binds it and
+    // Escape unbinds it (the screen does not close then).
     bool mouseClicked(double x, double y, int button) override;
     bool keyPressed(int key, int mods) override;
     [[nodiscard]] bool shouldCloseOnEsc() const override { return waiting_ < 0; }

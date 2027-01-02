@@ -37,7 +37,7 @@ private:
 // of the screen, so one layout fits every size, and HUD Settings (TouchLayoutScreen) moves them.
 class TouchControls {
 public:
-    enum Id { kMove, kJump, kSneak, kAttack, kUse, kInventory, kChat, kPause, kDebug, kView, kDrop, kCount };
+    enum Id { kMove, kJump, kSneak, kAttack, kUse, kInventory, kChat, kPause, kDebug, kView, kDrop, kZoom, kCount };
     struct Control {
         float x = 0.0f, y = 0.0f;  // the centre, as fractions of the GUI's width and height
         int size = 32;             // GUI units across
