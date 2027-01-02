@@ -322,13 +322,13 @@ p { line-height: 1.55; }
 .alert-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 
 /* ---------------------------------------------------------------- settings */
-.setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-top: 1px solid var(--line); }
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-top: 1px solid var(--line); }
 .card > h2 + .setting { border-top: 0; padding-top: 2px; }
 .card > .setting:last-child { padding-bottom: 0; }
-.setting-text { min-width: 0; }
+.setting-text { flex: 1 1 170px; min-width: 0; }
 .setting-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .setting-title { color: var(--text); font-size: 14px; font-weight: 600; }
-.setting-desc { margin-top: 2px; color: var(--muted); font-size: 12.5px; word-break: break-all; }
+.setting-desc { margin-top: 2px; color: var(--muted); font-size: 12.5px; overflow-wrap: break-word; }
 .setting-control { flex: none; }
 .switch-wrap { position: relative; display: inline-block; cursor: pointer; }
 .switch-wrap input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }

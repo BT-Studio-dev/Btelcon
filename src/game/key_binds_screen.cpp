@@ -320,7 +320,17 @@ bool pickerInside(const Rect& r, double x, double y) {
 
 void drawPickerButton(GuiGraphics& g, const Rect& r, const std::string& label, bool hovered) {
     g.blitSprite(hovered ? "widget/button_highlighted" : "widget/button", r.x, r.y, r.width, r.height);
-    g.text(label, static_cast<float>(r.x + (r.width - g.textWidth(label)) / 2),
+    // Wide names ("Left Shift", "Backspace") are wider than their cell and used to spill into the
+    // neighbours' labels; clip to the cell with an ellipsis instead (the key itself is still the
+    // cell under the finger, and the binds list shows the full name).
+    std::string shown = label;
+    while (!shown.empty() && g.textWidth(shown + "...") > r.width - 4) {
+        std::size_t cut = shown.size() - 1;
+        while (cut > 0 && (static_cast<unsigned char>(shown[cut]) & 0xC0) == 0x80) --cut;  // one UTF-8 sequence
+        shown.resize(cut);
+    }
+    if (shown != label) shown += "...";
+    g.text(shown, static_cast<float>(r.x + (r.width - g.textWidth(shown)) / 2),
            static_cast<float>(r.y + (r.height - Font::kLineHeight) / 2 + 1), 0xFFFFFFFFu);
 }
 
