@@ -15,6 +15,10 @@ on:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    # Plain diagnostics: the ::error:: reporters below grep the logs, and colour
+    # codes at line starts would hide the very lines they look for.
+    env:
+      CARGO_TERM_COLOR: never
     defaults:
       run:
         working-directory: rust
